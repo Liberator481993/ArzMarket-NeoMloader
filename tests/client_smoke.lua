@@ -31,11 +31,14 @@ local mock_json = {
     decode = function(raw)
         if raw == "MOCK_ITEMS" then return item_map end
         if raw == "MOCK_MARKET" then return { data = feed } end
+        if raw == "MOCK_MARKET_OBJECT" then return { result = { seller = feed[1] } } end
+        if raw == '{"data":[]}' then return { data = {} } end
         error("unexpected mock JSON payload: " .. tostring(raw))
     end
 }
 
 local request_count = { items = 0, market = 0 }
+local market_payload = "MOCK_MARKET"
 local mock_requests = {
     https_socket = {},
     get = function(url, args)
@@ -45,7 +48,7 @@ local mock_requests = {
         end
         if url == "https://api.arz.market/api/getSelectedMarketplace/-1" then
             request_count.market = request_count.market + 1
-            return { status_code = 200, text = "MOCK_MARKET" }
+            return { status_code = 200, text = market_payload }
         end
         error("unexpected HTTP URL: " .. tostring(url))
     end
@@ -170,6 +173,29 @@ assert(shop_text:find("SmokeTester", 1, true), "lavka owner was not rendered")
 
 assert(request_count.items == 1, "item map should be fetched once, got " .. request_count.items)
 assert(request_count.market >= 1, "market API was not requested")
+
+-- Object-map response must still expose a valid shop and its listings.
+market_payload = "MOCK_MARKET_OBJECT"
+commands.arzrefresh()
+client.tick()
+click_target = "Лавки"
+drawn_text = {}
+frame_draw()
+local object_map_text = table.concat(drawn_text, "\\n")
+assert(object_map_text:find("Найдено лавок: 1", 1, true), "object-map response was not normalized")
+assert(object_map_text:find("SmokeTester", 1, true), "object-map lavka owner was not rendered")
+
+-- A wrapped empty array is a valid empty feed, not an unknown schema.
+market_payload = '{"data":[]}'
+commands.arzrefresh()
+client.tick()
+click_target = "Главная"
+drawn_text = {}
+frame_draw()
+local empty_text = table.concat(drawn_text, "\\n")
+assert(empty_text:find("Игроков в ответе: 0", 1, true), "empty wrapped response was not accepted")
+assert(empty_text:find("$.data [empty-array]", 1, true), "empty-array path was not reported")
+
 commands.crr()
 assert(frame_condition() == false, "menu did not close")
 
