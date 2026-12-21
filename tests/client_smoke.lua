@@ -342,6 +342,7 @@ rpc_auth_file:close()
 assert(rpc_auth_contents:find("SMOKE_RPC_TOKEN", 1, true), "RPC 220 CEF token was not captured")
 
 -- Arizona CEF can also return browser messages as outgoing packet 220 / sub-ID 18.
+local market_calls_before_late_token = request_count.market
 local outgoing_cef_text = 'event.api.setToken({"token":"SMOKE_OUTGOING_TOKEN","server":46})'
 packet_text = outgoing_cef_text
 packet_values = { 220, 18, #outgoing_cef_text, outgoing_cef_text }
@@ -354,6 +355,8 @@ local outgoing_auth_contents = outgoing_auth_file:read("*a")
 outgoing_auth_file:close()
 assert(outgoing_auth_contents:find("SMOKE_OUTGOING_TOKEN", 1, true),
     "outgoing CEF token was not captured")
+assert(request_count.market > market_calls_before_late_token,
+    "marketplace was not refreshed when the game token arrived after marketplace authentication")
 
 -- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
 event_handlers.onReceivePacket(101, packet_bs)
