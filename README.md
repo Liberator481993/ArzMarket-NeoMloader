@@ -25,24 +25,27 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.15
+## Current release: 0.1.17 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
 
-- Loads NeoMloader's `RakLua` bridge before subscribing to incoming RakNet packet 220, then reads `event.api.setToken` from Arizona sub-ID 17.
+- Reconstructs the original Telegram/VK marketplace authorization screen: open the official bot/contact, obtain the access key with `/start`, enter it in **Аккаунт**, and validate it through `POST /api/checkKey/<key>`.
+- Stores the marketplace key and returned temporary user-agent key locally in `ArzMarketPremium.json`; the key is never written to `LogArz.txt`.
+- Starts the installed client before network update checks and before waiting for SA-MP readiness, because Arizona can emit `event.api.setToken` only once during initial CEF startup.
+- Loads NeoMloader's `RakLua` bridge and reads Arizona packet 220 / sub-ID 17 using the original byte layout recovered from ArzMarket 3.57.
 - Saves the game API token and server ID locally in `ArzMarketAuth.json`.
-- Sends the original GET request to `https://api.arz.market/api/getMarketplace/<server>` with a JSON body containing `authKey`, `authToken`, `scriptVersion`, `serverId`, and `authClient`.
-- Reads offers from the original response's `list` field.
-- Uses an Android-friendly dark navy / violet sidebar layout instead of the earlier horizontal prototype.
-- Adds a short sanitized CEF event sample to diagnostics: sensitive token/auth fields are replaced with `[REDACTED]`; the raw token and unsanitized packet text are never logged.
+- Sends the original GET request to `https://api.arz.market/api/getMarketplace/<server>` with `authClient` set to the validated marketplace key.
+- Reads offers from the original response's `list` field and keeps the original `{list, queue}` response structure.
+- Uses an Android-friendly mimgui sidebar and delays chat command registration until the SA-MP API is ready.
+- Adds a shared heartbeat lock so a second updater bootstrap does not launch a duplicate client.
 
-The game token is only used for the official Arizona marketplace API request and stored locally. It is not written to `LogArz.txt` or sent to GitHub. **Do not share `ArzMarketAuth.json`**; it contains the local game session token.
+**Do not share `ArzMarketAuth.json` or `ArzMarketPremium.json`**. They contain private session/access credentials. Neither file is uploaded to GitHub or included in diagnostics.
 
-The client still does **not** implement the original Telegram/VK premium-key login, premium account flow, or actual buy/sell transaction actions. The sidebar is a mobile reconstruction of the original navigation and palette, not a pixel-perfect copy of all desktop effects and textures.
+The account screen and key validation are implemented, but real device authorization, live marketplace results, original purchase/sale actions, and pixel-perfect UI parity are not yet device-verified.
 
 ## Why this is not yet a full 1:1 port
 
-The original main client was distributed as a 797 KB compiled LuaJIT bytecode file. It has now been decompiled successfully for analysis, which exposed the original UI structure, CEF token event, request payload and marketplace response format. The original source uses desktop-only dependencies, texture APIs, Windows calls and PC memory paths that cannot simply be copied to NeoMloader on Android.
+The original main client was distributed as a 797 KB compiled LuaJIT bytecode file. It has now been decompiled successfully for analysis (1.7 MB recovered Lua), which exposed the original UI structure, Telegram/VK key-auth flow, CEF token event, request payload and marketplace response format. The original source uses desktop-only dependencies, texture APIs, Windows calls and PC memory paths that cannot simply be copied to NeoMloader on Android.
 
 The recovered source is kept separate from the runtime client. Each feature still needs an Android-specific implementation and testing.
 
@@ -69,7 +72,7 @@ GitHub Actions run [50786892134](https://github.com/Liberator481993/ArzMarket-Ne
 
 The installer ZIP [0.1.11](https://github.com/Liberator481993/-ArzMarket-Builds/blob/main/releases/ArzMarket-0.1.11-NeoMloader.zip) was also built and checked for ZIP integrity.
 
-These are mock-runtime and build results, not proof of behavior inside the user's game process. NeoMloader packet delivery, actual CEF event timing, live API access and touch layout still require one device check.
+These are mock-runtime and build results, not proof of behavior inside the user's game process. NeoMloader packet delivery, actual CEF event timing, live API access, the bot-issued key and touch layout still require one device check.
 
 ## Main files
 
@@ -77,7 +80,7 @@ These are mock-runtime and build results, not proof of behavior inside the user'
 - `release/update.json` — current release metadata and checksums.
 - `release/ArzMarket_Neo.lua` — Android NeoMloader client.
 - `data/items.json` — item ID/name mapping.
-- `tests/client_smoke.lua` — mock test for token capture, API request and UI.
+- `tests/client_smoke.lua` — mock test for early token capture, bot-key validation, authenticated API request and UI.
 - `.github/workflows/lua-check.yml` — LuaJIT and release validation.
 - `.github/workflows/decompile-original.yml` — isolated bytecode recovery workflow.
 - `cache (2).zip` — preserved original package archive; do not overwrite.
