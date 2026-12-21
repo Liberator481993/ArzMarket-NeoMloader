@@ -498,11 +498,12 @@ local function run_refresh()
             ", records " .. tostring(#users) .. ", path " .. APP.last_api_path)
         if #users == 0 then
             log("API вернул пустой список: активных записей в ответе нет")
-        elseif APP.last_api_lavkas == 0 then
+        end
+        build_marketplace(users)
+        if #users > 0 and APP.last_api_lavkas == 0 then
             log("В записях пока не найдено поле LavkaUid; sample keys: " ..
                 APP.last_api_sample_keys)
         end
-        build_marketplace(users)
     end)
     if not ok then
         APP.error = tostring(result)
