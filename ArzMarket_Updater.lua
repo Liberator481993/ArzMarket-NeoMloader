@@ -1,12 +1,12 @@
 --[[
   Arizona Market / NeoMloader automatic updater
-  Updater version: 1.2.6
+  Updater version: 1.2.7
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
   It checks update.json on GitHub and validates both the client and this bootstrap.
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
-local UPDATER_VERSION = "1.2.6"
+local UPDATER_VERSION = "1.2.7"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -329,6 +329,28 @@ local function announce_update(version)
     end
 end
 
+local function announce_updater_version(dir)
+    local marker_path = join(dir, "ArzMarket_Updater.announced")
+    local previous = read_all(marker_path)
+    previous = previous and previous:gsub("%s+", "") or ""
+    if previous == UPDATER_VERSION then return end
+
+    if type(sampAddChatMessage) ~= "function" then
+        log("Updater version notification unavailable (sampAddChatMessage missing).")
+        return
+    end
+
+    local message = "{A970FF}[ArzMarket]{FFFFFF} Загрузчик обновлён: v" .. UPDATER_VERSION
+    local ok, err = pcall(sampAddChatMessage, message, -1)
+    if not ok then
+        log("Updater version notification failed: " .. tostring(err))
+        return
+    end
+
+    write_all(marker_path, UPDATER_VERSION .. "\\n")
+    log("Updater version announcement sent: " .. UPDATER_VERSION)
+end
+
 local function check_update(dir)
     local raw, err = http_get(MANIFEST_URL)
     if not raw then
@@ -389,6 +411,7 @@ function main()
     register_log_command()
     local dir = get_dir()
     log("Script directory: " .. tostring(dir))
+    announce_updater_version(dir)
     disable_legacy_clients(dir)
     check_update(dir)
     log("Updater finished update check; launching client now.")
