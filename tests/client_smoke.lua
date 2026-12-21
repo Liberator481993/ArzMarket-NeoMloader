@@ -167,7 +167,12 @@ raknetBitStreamReadString = function(_, length)
     packet_read_index = packet_read_index + 1
     return packet_text
 end
-raknetBitStreamDecodeString = function() error("compressed branch not expected in smoke test") end
+local compressed_packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_COMPRESSED_TOKEN","server":43}`)'
+raknetBitStreamDecodeString = function(_, length)
+    assert(length == #compressed_packet_text + 1, "Arizona compressed string length mismatch")
+    packet_read_index = packet_read_index + 1
+    return compressed_packet_text
+end
 addEventHandler = function(name, callback) event_handlers[name] = callback end
 
 thisScript = function()
@@ -215,6 +220,26 @@ assert(type(event_handlers.onReceivePacket) == "function",
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "packet reader did not restore the shared BitStream offset")
 client.tick()
+
+-- A second packet exercises Arizona's encoded-string branch and auth refresh.
+packet_text = compressed_packet_text
+packet_values = { 220, 17, 43, #compressed_packet_text, 1 }
+packet_read_index = 1
+event_handlers.onReceivePacket(220, packet_bs)
+assert(packet_read_index == 1, "compressed packet reader did not restore the shared BitStream offset")
+local auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(auth_file, "captured game auth was not persisted")
+local auth_contents = auth_file:read("*a")
+auth_file:close()
+assert(auth_contents:find("SMOKE_COMPRESSED_TOKEN", 1, true), "compressed CEF token was not captured")
+assert(auth_contents:find('"server":"43"', 1, true), "compressed CEF server ID was not captured")
+
+-- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
+event_handlers.onReceivePacket(101, packet_bs)
+packet_values = { 220, 84 }
+packet_read_index = 1
+event_handlers.onReceivePacket(220, packet_bs)
+assert(packet_read_index == 1, "non-CEF packet reader did not restore the shared BitStream offset")
 
 local diagnostic_log = table.concat(captured_logs, "\\n")
 assert(diagnostic_log:find("packet_text safe sample:", 1, true),
