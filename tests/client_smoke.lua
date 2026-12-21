@@ -89,6 +89,7 @@ local drawn_text = {}
 local click_target
 local mock_imgui = {
     new = new,
+    Col = { WindowBg = 0, Border = 1, ChildBg = 2, Button = 3, ButtonHovered = 4, ButtonActive = 5 },
     Cond = { FirstUseEver = 4 },
     ImVec2 = function(x, y) return { x = x, y = y } end,
     GetIO = function() return { DisplaySize = { x = 740, y = 360 } } end,
@@ -98,6 +99,8 @@ local mock_imgui = {
         return {}
     end,
     SetNextWindowSize = function() end,
+    PushStyleColor = function() end,
+    PopStyleColor = function() end,
     Begin = function() return true end,
     End = function() end,
     Button = function(label)
