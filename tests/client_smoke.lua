@@ -37,6 +37,7 @@ local mock_json = {
 
 local request_count = { items = 0, market = 0 }
 local mock_requests = {
+    https_socket = {},
     get = function(url, args)
         if url:find("items.json", 1, true) then
             request_count.items = request_count.items + 1
