@@ -1,6 +1,6 @@
 --[[
   Arizona Market / NeoMloader automatic updater
-  Updater version: 1.3.0
+  Updater version: 1.3.1
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
   It checks update.json on GitHub and validates both the client and this bootstrap.
   Assets are downloaded from this repository only and verified before replacement.
@@ -13,7 +13,7 @@ if rawget(_G, "__ARZMARKET_UPDATER_ACTIVE") then
 end
 _G.__ARZMARKET_UPDATER_ACTIVE = true
 
-local UPDATER_VERSION = "1.3.0"
+local UPDATER_VERSION = "1.3.1"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
