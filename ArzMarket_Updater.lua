@@ -6,6 +6,13 @@
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
+-- Prevent duplicate updater copies from launching multiple clients in one Lua VM.
+if rawget(_G, "__ARZMARKET_UPDATER_ACTIVE") then
+    print("[ArzMarket Updater] Duplicate bootstrap skipped (already active).")
+    return
+end
+_G.__ARZMARKET_UPDATER_ACTIVE = true
+
 local UPDATER_VERSION = "1.3.0"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
