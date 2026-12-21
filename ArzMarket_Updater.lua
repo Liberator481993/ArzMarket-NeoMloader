@@ -6,54 +6,31 @@
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
-local UPDATER_VERSION = "1.2.4"
+local UPDATER_VERSION = "1.2.5"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
 local CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 local UPDATE_LOG = {}
+local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
 local function log(s)
     local line = os.date("%Y-%m-%d %H:%M:%S") .. " [Updater] " .. tostring(s)
     UPDATE_LOG[#UPDATE_LOG + 1] = line
     if #UPDATE_LOG > 100 then table.remove(UPDATE_LOG, 1) end
+    pcall(function()
+        local f = io.open(LOG_PATH, "a")
+        if f then f:write(line .. "\n"); f:close() end
+    end)
     print("[ArzMarket Updater] " .. tostring(s))
 end
 
 local function copy_update_log()
-    -- Avoid native clipboard calls: on some Android NeoMloader builds they can freeze/crash the game.
-    local client_path = "/sdcard/Android/media/com.arizona21.game.web/neomloader/ArzMarket_client.log"
-    local client_file = io.open(client_path, "rb")
-    local client_log = nil
-    if client_file then
-        client_log = client_file:read("*a")
-        client_file:close()
-    end
-
-    local function chat(message)
-        if type(sampAddChatMessage) == "function" then
-            pcall(sampAddChatMessage, "{A970FF}[ArzMarket]{FFFFFF} " .. tostring(message), -1)
-        else
-            print("[ArzMarket Diagnostics] " .. tostring(message))
-        end
-    end
-
-    chat("Диагностика без буфера обмена (защита от вылета).")
-    chat("Updater " .. UPDATER_VERSION .. "; записей: " .. tostring(#UPDATE_LOG))
-    local first = math.max(1, #UPDATE_LOG - 7)
-    for i = first, #UPDATE_LOG do
-        chat(UPDATE_LOG[i])
-    end
-
-    if client_log and client_log ~= "" then
-        chat("CLIENT LOG (последние 12 строк):")
-        local lines = {}
-        for line in client_log:gmatch("[^\\r\\n]+") do lines[#lines + 1] = line end
-        local from = math.max(1, #lines - 11)
-        for i = from, #lines do chat(lines[i]) end
-    else
-        chat("CLIENT LOG пока не создан.")
-    end
+    local f = io.open(LOG_PATH, "a")
+    if f then f:write(os.date("%Y-%m-%d %H:%M:%S") .. " [Diagnostics] LogArz.txt requested\n"); f:close() end
+    if type(sampAddChatMessage) == "function" then
+        pcall(sampAddChatMessage, "{A970FF}[ArzMarket]{FFFFFF} Лог сохранён в LogArz.txt", -1)
+    else print("[ArzMarket] Log saved to LogArz.txt") end
 end
 
 local function register_log_command()
