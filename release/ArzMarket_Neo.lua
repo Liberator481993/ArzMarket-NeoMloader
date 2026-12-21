@@ -331,12 +331,14 @@ local function install_game_token_capture()
     local rak_ok, rak_module = pcall(require, "RakLua")
     if not rak_ok then
         d.raklua_status = "Не загружен"
+        d.module_status = d.raklua_status
         d.hook_status = "Не установлен"
         d.error = "require(RakLua): " .. tostring(rak_module)
         log("Автополучение токена: RakLua недоступен; " .. tostring(rak_module))
         return false
     end
     d.raklua_status = type(rak_module) == "table" and "Загружен" or "Загружен (неизвестный формат)"
+    d.module_status = d.raklua_status
 
     local required = {
         { "addEventHandler", addEventHandler },
