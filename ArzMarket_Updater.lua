@@ -13,7 +13,7 @@ if rawget(_G, "__ARZMARKET_UPDATER_ACTIVE") then
 end
 _G.__ARZMARKET_UPDATER_ACTIVE = true
 
-local UPDATER_VERSION = "1.3.1"
+local UPDATER_VERSION = "1.3.2"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -234,6 +234,12 @@ end
 
 local function run_client(dir)
     local path = join(dir, CLIENT_NAME)
+    local lock_path = join(join(dir, "lib"), "ArzMarket_Neo.active")
+    local active_since = tonumber((read_all(lock_path) or ""):match("%d+"))
+    if active_since and os.time() - active_since >= 0 and os.time() - active_since < 15 then
+        log("Client launch skipped: another ArzMarket client is active.")
+        return nil
+    end
     log("Client launch check: " .. path)
     local data = read_all(path)
     if not data then
@@ -246,9 +252,12 @@ local function run_client(dir)
         log("CLIENT COMPILE ERROR: " .. tostring(err))
         return
     end
+    -- Claim the shared file lock before executing in this script VM.
+    write_all(lock_path, tostring(os.time()))
     -- The client returns { tick = function } which main() drives.
     local ok, client = pcall(chunk)
     if not ok then
+        os.remove(lock_path)
         log("CLIENT START ERROR: " .. tostring(client))
         return
     end
@@ -422,15 +431,19 @@ function main()
     announce_updater_version(dir)
     disable_legacy_clients(dir)
     check_update(dir)
-    log("Updater finished update check; launching client now.")
-    log("Waiting for isSampAvailable (max 60s).")
+    log("Updater finished update check; launching client before SA-MP readiness to catch early Arizona CEF events.")
+    local client = run_client(dir)
+    log("Waiting for isSampAvailable (max 60s); client packet hook is already active.")
     local waited = 0
     while type(isSampAvailable) == "function" and not isSampAvailable() and waited < 240 do
         wait(250)
         waited = waited + 1
+        if type(client) == "table" and client.tick then
+            local ok, err = pcall(client.tick)
+            if not ok then log("CLIENT TICK ERROR during game wait: " .. tostring(err)); client = nil end
+        end
     end
-    log(waited < 240 and "Game API ready; launching client." or "isSampAvailable timeout; launching client anyway.")
-    local client = run_client(dir)
+    log(waited < 240 and "Game API ready." or "isSampAvailable timeout; continuing with early client.")
     local next_check = os.time() + CHECK_INTERVAL_MS / 1000
     while true do
         wait(250)
