@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.16"
+local SCRIPT_VERSION = "0.1.17"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -22,6 +22,13 @@ local RAKLUA_ERROR = RAKLUA_OK and "" or tostring(RAKLUA_MODULE)
 local APP = {
     open = imgui.new.bool(false),
     search = imgui.new.char[128](""),
+    premium_key = imgui.new.char[256](""),
+    marketplace_auth_ready = false,
+    marketplace_auth_checking = false,
+    marketplace_auth_status = "Требуется ключ из Telegram/VK",
+    marketplace_auth_user = "",
+    marketplace_auth_end = "",
+    marketplace_user_temp_key = "",
     server = imgui.new.int(-1),
     page = 1,
     section = "home",
@@ -79,6 +86,8 @@ local function build_diagnostic_report()
         "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
         "Status: " .. tostring(APP.status),
         "Ready: " .. tostring(APP.ready),
+        "Marketplace key configured: " .. tostring(APP.marketplace_auth_ready),
+        "Marketplace auth status: " .. tostring(APP.marketplace_auth_status),
         "Loading: " .. tostring(APP.loading),
         "Error: " .. tostring(APP.error),
         "Users: " .. tostring(APP.last_total_users),
@@ -254,6 +263,121 @@ local function load_game_auth()
         APP.auth_ready = true
         log("Локальная игровая авторизация загружена для сервера " .. server)
     end
+end
+
+local PREMIUM_AUTH_PATH = join_path(BASE_DIR, "ArzMarketPremium.json")
+
+local function set_char_buffer(buffer, value)
+    value = tostring(value or "")
+    local ok = pcall(function()
+        ffi.fill(buffer, ffi.sizeof(buffer), 0)
+        if value ~= "" then ffi.copy(buffer, value, math.min(#value, ffi.sizeof(buffer) - 1)) end
+    end)
+    return ok
+end
+
+local function save_marketplace_auth()
+    local key = ffi.string(APP.premium_key)
+    if key == "" then return false, "empty marketplace key" end
+    local ok, encoded = pcall(json.encode, {
+        key = key,
+        user_temp_key = APP.marketplace_user_temp_key,
+        user = APP.marketplace_auth_user,
+        end_time = APP.marketplace_auth_end
+    })
+    if not ok or type(encoded) ~= "string" then return false, "cannot encode marketplace auth" end
+    return write_file(PREMIUM_AUTH_PATH, encoded)
+end
+
+local function load_marketplace_auth()
+    local raw = read_file(PREMIUM_AUTH_PATH)
+    if not raw then return end
+    local ok, saved = pcall(json.decode, raw)
+    if not ok or type(saved) ~= "table" then return end
+    local key = tostring(saved.key or "")
+    if key == "" or #key > 255 or key:find("[%c]") then return end
+    set_char_buffer(APP.premium_key, key)
+    APP.marketplace_user_temp_key = tostring(saved.user_temp_key or "")
+    APP.marketplace_auth_user = tostring(saved.user or "")
+    APP.marketplace_auth_end = tostring(saved.end_time or "")
+    APP.marketplace_auth_ready = true
+    APP.marketplace_auth_status = "Ключ сохранён; проверка при необходимости"
+    log("Локальный ключ Marketplace загружен (значение скрыто)")
+end
+
+local function verify_marketplace_key()
+    if APP.marketplace_auth_checking then return end
+    local key = ffi.string(APP.premium_key)
+    if key == "" then
+        APP.marketplace_auth_status = "Введи ключ, полученный у бота /start"
+        return
+    end
+    if #key > 255 or key:find("[%c]") then
+        APP.marketplace_auth_status = "Некорректный формат ключа"
+        return
+    end
+    APP.marketplace_auth_checking = true
+    APP.marketplace_auth_status = "Проверяю ключ..."
+    local ok, result = pcall(function()
+        if type(requests.post) ~= "function" then error("POST transport unavailable") end
+        local headers = {
+            ["Accept"] = "application/json",
+            ["Content-Type"] = "application/json; charset=utf-8"
+        }
+        if APP.marketplace_user_temp_key ~= "" then
+            headers["user-agent"] = APP.marketplace_user_temp_key
+        end
+        local response = requests.post("https://api.arz.market/api/checkKey/" .. key, {
+            timeout = 25,
+            headers = headers
+        })
+        if not response then error("пустой ответ сервера авторизации") end
+        local status = tonumber(response.status_code) or 0
+        local body = type(response.text) == "string" and response.text or ""
+        if status ~= 201 then
+            local message = "HTTP " .. tostring(status)
+            local parsed_ok, data = pcall(json.decode, body)
+            if parsed_ok and type(data) == "table" then
+                message = tostring(data.message or data.error or message)
+            end
+            error(message)
+        end
+        local data = decode_json(body, "marketplace auth")
+        if data.error then error(tostring(data.error)) end
+        if data.endTime == nil then error("сервер не подтвердил ключ (нет endTime)") end
+        APP.marketplace_auth_ready = true
+        APP.marketplace_auth_user = tostring(data.userName or data.username or "")
+        APP.marketplace_auth_end = tostring(data.endTime or "")
+        if data.UserTempKey then APP.marketplace_user_temp_key = tostring(data.UserTempKey) end
+        local saved, save_err = save_marketplace_auth()
+        if not saved then
+            log("Ключ проверен, но локальное сохранение не удалось: " .. tostring(save_err))
+        end
+        APP.marketplace_auth_status = "Авторизация успешна" ..
+            (APP.marketplace_auth_user ~= "" and (": " .. APP.marketplace_auth_user) or "")
+        log("Marketplace key verified; key value not logged")
+        return true
+    end)
+    APP.marketplace_auth_checking = false
+    if not ok then
+        APP.marketplace_auth_ready = false
+        APP.marketplace_auth_status = "Ошибка авторизации: " .. tostring(result)
+        log("Marketplace key check failed: " .. tostring(result))
+        return false
+    end
+    if APP.auth_ready then refresh_marketplace() end
+    return true
+end
+
+local function open_auth_link(url, label)
+    if type(openUrl) == "function" then
+        local opened = pcall(openUrl, url)
+        if opened then return end
+    end
+    if type(sampAddChatMessage) == "function" then
+        pcall(sampAddChatMessage, "{A970FF}[ArzMarket]{FFFFFF} " .. tostring(label) .. ": " .. url, -1)
+    end
+    log("Ссылка авторизации показана в чате: " .. tostring(label))
 end
 
 local function redact_packet_sample(payload)
@@ -682,6 +806,13 @@ local function run_refresh()
             log("Ожидаю event.api.setToken от игрового клиента")
             return
         end
+        if not APP.marketplace_auth_ready or ffi.string(APP.premium_key) == "" then
+            APP.last_api_http = "ожидание ключа Marketplace"
+            APP.status = "Нужна авторизация Marketplace"
+            APP.error = "Получи ключ через Telegram/VK, введи его во вкладке Аккаунт и нажми Проверить."
+            log("Ожидаю ключ Marketplace из Telegram/VK")
+            return
+        end
 
         local selected_server = safe_number(APP.server[0], -1)
         if selected_server < -1 then selected_server = -1 end
@@ -691,7 +822,7 @@ local function run_refresh()
             authToken = APP.game_api_token,
             scriptVersion = "3.57",
             serverId = APP.game_server_id,
-            authClient = "nil"
+            authClient = ffi.string(APP.premium_key)
         })
         local raw, http_status = http_get(url, 35, request_body, true)
         APP.last_api_http = tostring(http_status or "unknown")
@@ -855,6 +986,35 @@ local function draw_shops()
     imgui.EndChild()
 end
 
+local function draw_account()
+    imgui.TextUnformatted("АВТОРИЗАЦИЯ ARIZONA MARKET")
+    imgui.Separator()
+    imgui.TextUnformatted("1. Открой Telegram или VK и напиши боту команду /start.")
+    imgui.TextUnformatted("2. Получи ключ доступа в личном кабинете бота.")
+    imgui.TextUnformatted("3. Вставь ключ ниже и нажми Проверить.")
+    if imgui.Button("Открыть Telegram-бота") then
+        open_auth_link("https://t.me/ArzMarketManager_bot?start=start", "Telegram")
+    end
+    if imgui.Button("Открыть VK") then
+        open_auth_link("https://vk.com/im/convo/-237814015", "VK")
+    end
+    imgui.Separator()
+    imgui.InputText("Ключ Marketplace", APP.premium_key, ffi.sizeof(APP.premium_key))
+    if imgui.Button(APP.marketplace_auth_checking and "Проверяю..." or "Проверить ключ") then
+        verify_marketplace_key()
+    end
+    imgui.TextUnformatted("Статус: " .. APP.marketplace_auth_status)
+    if APP.marketplace_auth_user ~= "" then
+        imgui.TextUnformatted("Аккаунт: " .. APP.marketplace_auth_user)
+    end
+    if APP.marketplace_auth_end ~= "" then
+        imgui.TextUnformatted("Действует до: " .. APP.marketplace_auth_end)
+    end
+    if APP.marketplace_auth_ready then
+        imgui.TextUnformatted("Ключ сохранён локально. Его значение не попадает в LogArz.txt.")
+    end
+end
+
 local function draw_settings()
     imgui.TextUnformatted("Фильтр сервера (−1 = все сервера, номер = выбранный сервер)")
     imgui.InputInt("ID сервера", APP.server)
@@ -940,6 +1100,7 @@ local function draw_menu()
         nav_button("Главная", "home")
         nav_button("Продажа", "sell")
         nav_button("Скупка", "buy")
+        nav_button("Аккаунт", "account")
         nav_button("Настройки", "settings")
         nav_button("Логи", "logs")
         imgui.Separator()
@@ -954,6 +1115,7 @@ local function draw_menu()
             sell = "ПРОДАЖА",
             buy = "СКУПКА",
             shops = "МАРКЕТ-ПЛЕЙС",
+            account = "АВТОРИЗАЦИЯ",
             settings = "НАСТРОЙКИ",
             logs = "СИСТЕМНЫЙ ЛОГ"
         })[APP.section] or "ARZMARKET"
@@ -972,6 +1134,8 @@ local function draw_menu()
             imgui.InputText("Поиск игрока / UID", APP.search, ffi.sizeof(APP.search))
             imgui.InputInt("Сервер (−1 = все)", APP.server)
             draw_shops()
+        elseif APP.section == "account" then
+            draw_account()
         elseif APP.section == "settings" then
             draw_settings()
         elseif APP.section == "logs" then
@@ -991,6 +1155,7 @@ imgui.OnFrame(
 )
 
 load_game_auth()
+load_marketplace_auth()
 
 -- Install the packet hook immediately, before waiting for the SA-MP API.
 -- Arizona may emit the one-shot CEF setToken event during initial connection.
