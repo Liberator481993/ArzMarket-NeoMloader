@@ -256,6 +256,8 @@ assert(type(event_handlers.onReceivePacket) == "function",
     "Arizona onReceivePacket handler was not registered")
 assert(type(event_handlers.onReceiveRpc) == "function",
     "Arizona onReceiveRpc observer was not registered")
+assert(type(event_handlers.onSendPacket) == "function",
+    "Arizona onSendPacket CEF observer was not registered")
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "packet reader did not restore the shared BitStream offset")
 samp_api_ready = true
@@ -339,6 +341,20 @@ local rpc_auth_contents = rpc_auth_file:read("*a")
 rpc_auth_file:close()
 assert(rpc_auth_contents:find("SMOKE_RPC_TOKEN", 1, true), "RPC 220 CEF token was not captured")
 
+-- Arizona CEF can also return browser messages as outgoing packet 220 / sub-ID 18.
+local outgoing_cef_text = 'event.api.setToken({"token":"SMOKE_OUTGOING_TOKEN","server":46})'
+packet_text = outgoing_cef_text
+packet_values = { 220, 18, #outgoing_cef_text, outgoing_cef_text }
+packet_read_index = 3
+event_handlers.onSendPacket(220, packet_bs)
+assert(packet_read_index == 3, "outgoing CEF parser did not restore the shared BitStream offset")
+local outgoing_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(outgoing_auth_file, "outgoing CEF game auth was not persisted")
+local outgoing_auth_contents = outgoing_auth_file:read("*a")
+outgoing_auth_file:close()
+assert(outgoing_auth_contents:find("SMOKE_OUTGOING_TOKEN", 1, true),
+    "outgoing CEF token was not captured")
+
 -- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
 event_handlers.onReceivePacket(101, packet_bs)
 packet_values = { 220, 84 }
@@ -351,6 +367,12 @@ assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id +
     "packet-ID layout was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (sub-ID at offset zero))", 1, true),
     "body-only layout was not recognized")
+assert(diagnostic_log:find("Дополнительный перехват включён: onSendPacket (CEF 220/18)", 1, true),
+    "outgoing CEF observer was not installed")
+assert(diagnostic_log:find("Исходящий CEF packet 220 / subId 18 обнаружен", 1, true),
+    "outgoing CEF packet was not recognized")
+assert(not diagnostic_log:find("SMOKE_OUTGOING_TOKEN", 1, true),
+    "outgoing CEF token leaked into diagnostics")
 assert(diagnostic_log:find("Дополнительный перехват включён: onReceiveRpc", 1, true),
     "RPC observer was not installed")
 assert(diagnostic_log:find("Arizona CEF display найден через onReceiveRpc (subId 17)", 1, true),
