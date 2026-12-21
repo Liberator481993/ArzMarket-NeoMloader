@@ -13,7 +13,7 @@ if rawget(_G, "__ARZMARKET_UPDATER_ACTIVE") then
 end
 _G.__ARZMARKET_UPDATER_ACTIVE = true
 
-local UPDATER_VERSION = "1.3.2"
+local UPDATER_VERSION = "1.3.3"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -430,10 +430,17 @@ function main()
     log("Script directory: " .. tostring(dir))
     announce_updater_version(dir)
     disable_legacy_clients(dir)
-    check_update(dir)
-    log("Updater finished update check; launching client before SA-MP readiness to catch early Arizona CEF events.")
+    -- Start the installed client before network update checks and SA-MP readiness.
+    -- The Arizona CEF setToken event may be emitted only once during initial connection.
+    log("Launching installed client immediately to catch early Arizona CEF events.")
     local client = run_client(dir)
-    log("Waiting for isSampAvailable (max 60s); client packet hook is already active.")
+    check_update(dir)
+    if type(client) ~= "table" then
+        log("No active client was started before update check; trying installed client now.")
+        client = run_client(dir)
+    end
+    log("Updater finished update check.")
+    log("Waiting for isSampAvailable (max 60s); early packet hook is already active when client started.")
     local waited = 0
     while type(isSampAvailable) == "function" and not isSampAvailable() and waited < 240 do
         wait(250)
