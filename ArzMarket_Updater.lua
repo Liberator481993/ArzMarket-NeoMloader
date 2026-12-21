@@ -22,7 +22,9 @@ end
 
 local function copy_update_log()
     local report = "ARZMARKET UPDATER DIAGNOSTICS\\nUpdater: " .. UPDATER_VERSION .. "\\nLog entries: " .. tostring(#UPDATE_LOG) .. "\\n" .. table.concat(UPDATE_LOG, "\\n")
-    local client_log = read_all(join(get_dir(), "ArzMarket_client.log"))
+    local client_log = nil
+    local client_file = io.open(join(get_dir(), "ArzMarket_client.log"), "rb")
+    if client_file then client_log = client_file:read("*a"); client_file:close() end
     if client_log and client_log ~= "" then report = report .. "\\n\\nCLIENT LOG:\\n" .. client_log
     else report = report .. "\\n\\nCLIENT LOG: not created" end
     local copied, err = false, "clipboard API unavailable"
