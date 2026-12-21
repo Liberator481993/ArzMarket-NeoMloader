@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.21"
+local SCRIPT_VERSION = "0.1.22"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -72,6 +72,10 @@ local APP = {
     packet_220_last_subid = "—",
     packet_220_parse_errors = 0,
     arizona_subids = {},
+    rpc_callback_count = 0,
+    rpc_220_seen = 0,
+    rpc_220_subids = {},
+    rpc_220_parse_errors = 0,
     waiting_reason = nil,
     commands_registered = false
 }
@@ -86,6 +90,15 @@ local function log(message)
         local f = io.open(LOG_PATH, "a")
         if f then f:write(line .. "\n"); f:close() end
     end)
+end
+
+local function summarize_subid_map(map)
+    local parts = {}
+    for sub_id, count in pairs(map or {}) do
+        parts[#parts + 1] = tostring(sub_id) .. "=" .. tostring(count)
+    end
+    table.sort(parts)
+    return #parts > 0 and table.concat(parts, ", ") or "—"
 end
 
 local function summarize_arizona_subids()
@@ -138,6 +151,10 @@ local function build_diagnostic_report()
         "Packet 220 parse errors: " .. tostring(APP.packet_220_parse_errors),
         "Arizona sub-ID counts: " .. summarize_arizona_subids(),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
+        "onReceiveRpc callbacks: " .. tostring(APP.rpc_callback_count),
+        "Arizona RPC 220 seen: " .. tostring(APP.rpc_220_seen),
+        "Arizona RPC 220 sub-ID counts: " .. summarize_subid_map(APP.rpc_220_subids),
+        "Arizona RPC 220 parse errors: " .. tostring(APP.rpc_220_parse_errors),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -626,6 +643,70 @@ local function install_game_token_capture()
         log("Не удалось подключить onReceivePacket: " .. tostring(err))
         return false
     end
+
+    -- Observe RPC 220 as an alternate CEF delivery channel on some game builds.
+    -- This hook never blocks traffic and never logs token-bearing payload data.
+    local function on_receive_rpc(id, bs)
+        APP.rpc_callback_count = APP.rpc_callback_count + 1
+        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
+        APP.rpc_220_seen = APP.rpc_220_seen + 1
+        local get_offset, set_offset = raknetBitStreamGetReadOffset, raknetBitStreamSetReadOffset
+        if type(get_offset) ~= "function" or type(set_offset) ~= "function" then
+            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
+            return
+        end
+        local got, offset = pcall(get_offset, bs)
+        if not got or tonumber(offset) == nil then
+            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
+            return
+        end
+        offset = tonumber(offset)
+        if not pcall(set_offset, bs, 0) then
+            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
+            return
+        end
+        local parsed, sub, payload = pcall(function()
+            local first = tonumber(raknetBitStreamReadInt8(bs))
+            if first == nil then error("empty RPC 220") end
+            first = first % 256
+            if first == 220 then
+                first = tonumber(raknetBitStreamReadInt8(bs))
+                if first == nil then error("missing RPC sub-ID") end
+                first = first % 256
+            end
+            APP.rpc_220_subids[first] = (APP.rpc_220_subids[first] or 0) + 1
+            if first ~= 17 then return first, nil end
+            local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
+            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+            if length < 1 or length > 65535 then return first, nil end
+            local encoded = (tonumber(raknetBitStreamReadInt8(bs)) or 0) % 256
+            local value
+            if encoded == 0 then
+                value = raknetBitStreamReadString(bs, length) or ""
+            else
+                if type(raknetBitStreamDecodeString) ~= "function" then error("RPC decoder unavailable") end
+                value = raknetBitStreamDecodeString(bs, length + encoded) or ""
+            end
+            return first, type(value) == "string" and value or ""
+        end)
+        if not pcall(set_offset, bs, offset) then APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1 end
+        if not parsed then
+            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
+            return
+        end
+        if sub == 17 then
+            APP.cef_display_count = APP.cef_display_count + 1
+            log("Arizona CEF display найден через onReceiveRpc (subId 17)")
+            if type(payload) == "string" and payload ~= "" then capture_game_api_token(payload) end
+        end
+    end
+    local rpc_ok, rpc_err = pcall(addEventHandler, "onReceiveRpc", on_receive_rpc)
+    if not rpc_ok then
+        log("Дополнительный RPC-перехват недоступен: " .. tostring(rpc_err))
+    else
+        log("Дополнительный перехват включён: onReceiveRpc")
+    end
+
     APP.packet_hook_installed = true
     log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
     return true
