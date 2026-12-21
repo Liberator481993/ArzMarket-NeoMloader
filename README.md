@@ -62,10 +62,12 @@ The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updat
 
 ## Validation
 
-GitHub Actions run [50786892134](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50788069818) passed:
+GitHub Actions run [50807830472](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50807830472) passed:
 - LuaJIT parsing for the updater and client;
+- assertion that the packet hook is installed before menu construction;
 - mocked packet-220 token capture and local auth save;
-- assertion that the client calls the original `getMarketplace/-1` endpoint with a JSON GET body containing the captured token/server ID;
+- mocked Telegram/VK CEF links and `/api/checkKey/` key validation;
+- assertion that the client calls the original `getMarketplace/-1` endpoint with the captured game token, server ID and validated marketplace key;
 - parsing of original `{list, queue}` responses, object maps and empty lists;
 - mocked sale/buy/lavka rendering;
 - manifest byte-size and SHA-256 validation.
