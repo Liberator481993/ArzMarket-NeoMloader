@@ -122,7 +122,7 @@ local mock_imgui = {
     InputInt = function() return false end
 }
 
-local mock_sampev = { INTERFACE = { INCOMING_PACKETS = {} } }
+local mock_sampev = { INTERFACE = { INCOMING_PACKETS = {}, INCOMING_RPCS = {} } }
 package.loaded["samp.events"] = mock_sampev
 package.preload["samp.events"] = function() return mock_sampev end
 package.preload["mimgui"] = function() return mock_imgui end
@@ -213,6 +213,9 @@ assert(frame_condition() == true, "menu did not open")
 local packet_entry = mock_sampev.INTERFACE.INCOMING_PACKETS[220]
 assert(type(packet_entry) == "table" and type(packet_entry[2]) == "function",
     "CEF token packet 220 handler was not registered")
+local rpc_entry = mock_sampev.INTERFACE.INCOMING_RPCS[220]
+assert(type(rpc_entry) == "table" and type(rpc_entry[2]) == "function",
+    "CEF token RPC 220 handler was not registered")
 -- Mirror samp.events.core.process_packet(): incoming packet readers start
 -- after the packet ID byte has been skipped by an 8-bit offset.
 local packet_bs = {}
