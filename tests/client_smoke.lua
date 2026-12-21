@@ -32,6 +32,11 @@ local mock_json = {
         if value.token then
             return '{"token":"' .. tostring(value.token) .. '","server":"' .. tostring(value.server) .. '"}'
         end
+        if value.key then
+            return '{"key":"' .. tostring(value.key) .. '","user_temp_key":"' ..
+                tostring(value.user_temp_key or "") .. '","user":"' .. tostring(value.user or "") ..
+                '","end_time":"' .. tostring(value.end_time or "") .. '"}'
+        end
         return '{"authKey":"' .. tostring(value.authKey) ..
             '","authToken":"' .. tostring(value.authToken) ..
             '","scriptVersion":"' .. tostring(value.scriptVersion) ..
@@ -39,6 +44,9 @@ local mock_json = {
             '","authClient":"' .. tostring(value.authClient) .. '"}'
     end,
     decode = function(raw)
+        if raw == "MOCK_AUTH" then
+            return { endTime = "31.12.2027", userName = "SmokePremium", userStatus = 0, UserTempKey = "SMOKE_TEMP_KEY" }
+        end
         if raw == "MOCK_ITEMS" then return item_map end
         if raw == "MOCK_MARKET" then return { list = feed, queue = 0 } end
         if raw == "MOCK_MARKET_OBJECT" then return { list = { seller = feed[1] }, queue = 0 } end
@@ -47,7 +55,7 @@ local mock_json = {
     end
 }
 
-local request_count = { items = 0, market = 0, last_url = "", last_body = "", last_headers = nil }
+local request_count = { items = 0, market = 0, auth = 0, auth_url = "", auth_headers = nil, last_url = "", last_body = "", last_headers = nil }
 local market_payload = "MOCK_MARKET"
 local mock_requests = {
     https_socket = {},
@@ -64,6 +72,12 @@ local mock_requests = {
             return { status_code = 200, text = market_payload }
         end
         error("unexpected HTTP URL: " .. tostring(url))
+    end,
+    post = function(url, args)
+        request_count.auth = request_count.auth + 1
+        request_count.auth_url = url
+        request_count.auth_headers = args and args.headers or nil
+        return { status_code = 201, text = "MOCK_AUTH" }
     end
 }
 
@@ -118,7 +132,13 @@ local mock_imgui = {
     end,
     BeginChild = function() return true end,
     EndChild = function() end,
-    InputText = function() return false end,
+    InputText = function(label, buffer)
+        if label == "Ключ Marketplace" then
+            ffi.copy(buffer, "SMOKE_PREMIUM_KEY")
+            return true
+        end
+        return false
+    end,
     InputInt = function() return false end
 }
 
@@ -229,8 +249,27 @@ client.tick()
 assert(type(commands.crr) == "function", "/crr was not registered after SA-MP readiness")
 assert(type(commands.arzmarket) == "function", "/arzmarket alias was not registered")
 assert(type(commands.arzrefresh) == "function", "/arzrefresh was not registered")
+assert(request_count.market == 0, "market API must wait for the marketplace key")
 commands.crr()
 assert(frame_condition() == true, "menu did not open")
+
+-- The original marketplace flow asks the user to get a key from the Telegram/VK bot.
+click_target = "Аккаунт"
+frame_draw()
+click_target = "Проверить ключ"
+frame_draw()
+assert(request_count.auth == 1, "marketplace key check endpoint was not called")
+assert(request_count.auth_url == "https://api.arz.market/api/checkKey/SMOKE_PREMIUM_KEY",
+    "marketplace auth endpoint URL mismatch")
+assert(request_count.auth_headers["Content-Type"] == "application/json; charset=utf-8",
+    "marketplace auth content type missing")
+local premium_file = io.open(test_dir .. "/lib/ArzMarketPremium.json", "rb")
+assert(premium_file, "marketplace auth was not persisted")
+local premium_contents = premium_file:read("*a")
+premium_file:close()
+assert(premium_contents:find("SMOKE_PREMIUM_KEY", 1, true), "marketplace key was not persisted")
+client.tick()
+assert(request_count.market >= 1, "market API was not requested after successful key auth")
 
 -- A second packet exercises Arizona's encoded-string branch and auth refresh.
 packet_text = compressed_packet_text
@@ -266,6 +305,8 @@ assert(request_count.last_body:find('"authToken":"SMOKE_GAME_TOKEN"', 1, true),
     "game API token was not sent in original GET body")
 assert(request_count.last_body:find('"serverId":"42"', 1, true),
     "game server ID was not sent in original GET body")
+assert(request_count.last_body:find('"authClient":"SMOKE_PREMIUM_KEY"', 1, true),
+    "marketplace key was not sent in original GET body")
 assert(request_count.last_headers["Content-Type"] == "application/json",
     "original API JSON content type is missing")
 
