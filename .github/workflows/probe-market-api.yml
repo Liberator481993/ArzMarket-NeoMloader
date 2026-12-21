@@ -1,0 +1,81 @@
+name: Probe original ArzMarket marketplace API
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe official endpoints without exposing listing data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/arz-probe
+          BODY='{"authKey":"","authToken":"","scriptVersion":"3.57","serverId":"","authClient":""}'
+
+          probe() {
+            local label="$1"
+            local url="$2"
+            local method="$3"
+            local body_mode="$4"
+            local status
+            local bytes
+            local args=(--silent --show-error --location --max-time 30 --output "/tmp/arz-probe/\${label}.json" --write-out '%{http_code}')
+            if [ "$method" = "GET" ]; then args+=(--get); fi
+            if [ "$body_mode" = "json" ]; then
+              args+=(--request GET --header 'Content-Type: application/json' --data-raw "$BODY")
+            fi
+            status="$(curl "\${args[@]}" "$url" || true)"
+            if [ -f "/tmp/arz-probe/\${label}.json" ]; then
+              bytes="$(wc -c < "/tmp/arz-probe/\${label}.json")"
+            else
+              bytes=0
+            fi
+            echo "=== \${label}: HTTP=\${status:-transport-error} bytes=$bytes ==="
+            python3 - "$status" "/tmp/arz-probe/\${label}.json" <<'PY'
+          import json, pathlib, sys
+          status, filename = sys.argv[1:]
+          p = pathlib.Path(filename)
+          if not p.exists() or p.stat().st_size == 0:
+              print("EMPTY_BODY")
+              raise SystemExit(0)
+          raw = p.read_text(errors="replace")
+          try:
+              root = json.loads(raw)
+          except Exception as exc:
+              print("NON_JSON:", type(exc).__name__)
+              print("BODY_PREFIX:", repr(raw[:180]))
+              raise SystemExit(0)
+          def keys(obj):
+              if isinstance(obj, dict):
+                  return sorted(f"{k}:{type(v).__name__}" for k,v in obj.items())[:40]
+              return [f"root:{type(obj).__name__}"]
+          print("ROOT:", type(root).__name__)
+          print("ROOT_KEYS:", keys(root))
+          if isinstance(root, dict):
+              for k in ("list", "data", "users", "marketplace", "queue"):
+                  if k in root:
+                      v = root[k]
+                      print(f"{k}_TYPE:", type(v).__name__)
+                      if isinstance(v, (list, dict)):
+                          print(f"{k}_COUNT:", len(v))
+                          first = (v[0] if isinstance(v,list) and v else next(iter(v.values()),None) if isinstance(v,dict) and v else None)
+                          if isinstance(first, dict):
+                              print(f"{k}_FIRST_KEYS:", keys(first))
+                      if k == "list" and isinstance(v,dict):
+                          print("MARKETPLACE_AUTH_STATE:", bool(v.get("marketPlaceAuthState")))
+          elif isinstance(root, list):
+              print("ROOT_COUNT:", len(root))
+              if root and isinstance(root[0],dict):
+                  print("ROOT_FIRST_KEYS:", keys(root[0]))
+          PY
+          }
+
+          probe selected-current 'https://api.arz.market/api/getSelectedMarketplace/-1' GET none
+          probe original-api 'https://api.arz.market/api/getMarketplace/-1' GET json
+          probe original-fallback 'https://r-api.arz.market/api/getMarketplace/-1' GET json
+          probe vercel-fallback 'https://arz-market.vercel.app/api/getArizonaMarkets' GET none
