@@ -4,5 +4,9 @@
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 21392,
   "client_sha256": "5282bdc2144da614b7b948497bb5ecd65cc374ee3522475646de5246c8d1912b",
-  "changelog": "Beta 0.1.1: adds /arzmarket menu alias. Read-only live marketplace browser; buy/sell execution remains disabled pending in-game protocol verification."
+  "changelog": "Beta 0.1.1: adds /arzmarket menu alias. Read-only live marketplace browser; buy/sell execution remains disabled pending in-game protocol verification.",
+  "updater_version": "1.1.0",
+  "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
+  "updater_size": 10192,
+  "updater_sha256": "a07c2617456e94dcba3412bb6e52e412fa6d34836f6e64c1676e18cfcbdccbb6"
 }
