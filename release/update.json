@@ -4,9 +4,9 @@
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 23995,
   "client_sha256": "36ac908c6aae9149994033d0d513a336ddf253a01d75827a4b10158648edb949",
-  "changelog": "Updater 1.2.6: valid SHA-256 checksum; announces successful client downloads and installs in game chat.",
-  "updater_version": "1.2.6",
+  "changelog": "Updater 1.2.7: valid SHA-256; one-time in-game notice after bootstrap upgrade; chat notice after client update.",
+  "updater_version": "1.2.7",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 15062,
-  "updater_sha256": "44464d9917c97118d39358e4666b7fe71e63c9f0e94f8523b80a771795a80ddd"
+  "updater_size": 15924,
+  "updater_sha256": "fb41b07c078ba84f96275b97bae270a86c6750494c36ac0a0eeaf7587ab86411"
 }
