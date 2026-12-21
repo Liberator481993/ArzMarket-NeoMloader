@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.18"
+local SCRIPT_VERSION = "0.1.19"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -537,8 +537,15 @@ local function install_game_token_capture()
     end
     APP.packet_hook_installed = true
     log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
+    APP.packet_hook_installed = true
     return true
 end
+
+-- Arm the packet listener as soon as the runtime/network helpers are defined,
+-- before the rest of the UI is constructed.
+load_game_auth()
+load_marketplace_auth()
+local EARLY_PACKET_HOOK_READY = install_game_token_capture()
 
 local function load_items()
     local cache_path = join_path(BASE_DIR, "ArzMarket_items.json")
@@ -1188,12 +1195,9 @@ imgui.OnFrame(
     end
 )
 
-load_game_auth()
-load_marketplace_auth()
-
--- Install the packet hook immediately, before waiting for the SA-MP API.
--- Arizona may emit the one-shot CEF setToken event during initial connection.
-local packet_hook_ready = install_game_token_capture()
+-- Packet hook was installed before UI construction. Retry only if the bridge
+-- was unavailable at that early point.
+local packet_hook_ready = EARLY_PACKET_HOOK_READY
 local next_hook_retry = os.time() + 2
 
 local function toggle_menu()
