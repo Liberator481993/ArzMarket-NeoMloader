@@ -2,11 +2,11 @@
   "enabled": true,
   "version": "0.1.3",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
-  "client_size": 23079,
-  "client_sha256": "602bf9d73a58caef94e70425f4263996459330ac34358e1360a8d65d4730ef7a",
+  "client_size": 24078,
+  "client_sha256": "0b37b0415f56f09bb532a759b2de0fe864465e7af7329cbd96b3551d43b1a48c",
   "changelog": "1.2.4: explicit bootstrap version and launch-stage diagnostics; logs client file discovery, compile and execution.",
   "updater_version": "1.2.4",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 14451,
-  "updater_sha256": "23f23555299d8a259ea84c21325795aa7c2de85a387e96f95b62ff18a3f2af6b"
+  "updater_size": 14688,
+  "updater_sha256": "a27db97230e2f3df7d80afbade28e36a64da4eab983b26e22c286996fca01331"
 }
