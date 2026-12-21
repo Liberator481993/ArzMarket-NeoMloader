@@ -2,75 +2,80 @@
 
 Android-focused clean-room client for Arizona Mobile / NeoMloader. This is not MonetLoader or desktop MoonLoader.
 
-## First install: one file only
+## Install / update
 
-Download ArzMarket_Updater.lua from the raw link below and put that one file into:
+Install **only** `ArzMarket_Updater.lua` into:
 
-/sdcard/Android/media/com.arizona21.game.web/neomloader/
+`/sdcard/Android/media/com.arizona21.game.web/neomloader/`
 
 [Download ArzMarket_Updater.lua](https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua)
 
-Then start Arizona Mobile with NeoMloader. The updater fetches the published client and item map itself. You do not need to copy the client or items.json manually.
+The updater downloads the current client and item map automatically. Keep the updater in the folder; future client releases are installed from `release/update.json`.
 
-## Using the current beta
+## Commands
 
-- /crr — open or close the market menu.
-- /arzmarket — alternate menu command.
-- /arzrefresh — refresh marketplace data.
+- `/crr` — open or close the market menu.
+- `/arzmarket` — menu alias.
+- `/arzrefresh` — refresh the marketplace feed.
+- `/arzlogcopy` — add an updater diagnostic marker to `LogArz.txt`; it does not use Android clipboard APIs.
 
-The current 0.1.3 beta is a read-only live marketplace browser:
-- separate Sale and Buy lists;
-- item names from the Arizona item ID map;
-- price, quantity, player, server, lavka UID and status;
-- lavka directory;
+Client diagnostics are also written to:
+
+`/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
+
+When troubleshooting, copy the text from that file and paste it into the support chat. Do not send passwords, account tokens or private authentication codes.
+
+## Current release: 0.1.8
+
+The current client is a **read-only Android marketplace browser**, not a recovered copy of the original PC application. It currently provides:
+- Sale and Buy offer lists;
+- item-name mapping;
 - search and server filters;
 - price sorting;
-- automatic marketplace refresh (about every 5 minutes);
-- HTTPS-only requests (the client refuses an insecure HTTP fallback);
-- item-name map refresh (about every 24 hours);
-- one-tap diagnostic copy from the Logs tab (`СКОПИРОВАТЬ ЛОГ`);
-- `/arzlogcopy` copies updater diagnostics even if the market client failed to load.
+- lavka directory;
+- manual and periodic refresh;
+- API diagnostics (HTTP status, response size, root keys, detected data path, record count and sample record keys).
 
-Purchase / sale execution, premium authentication, and private marketplace account flows are not enabled. Their original runtime calls and authentication flow have not yet been confirmed for NeoMloader. The client does not ask for or collect passwords, Telegram codes, or VK credentials.
+The 0.1.8 parser can unwrap common nested JSON response shapes and object maps. If the API returns an empty list, the client reports that honestly instead of inventing listings.
 
-## Diagnostics without sending files
+**Not implemented:** original Telegram/VK authentication, premium account flow, actual buy/sell execution, and the original PC menu. Their request protocols and Android-compatible behavior have not been verified. No credentials are requested or collected.
 
-If `/crr` does nothing or the client fails to start, enter `/arzlogcopy` in chat and paste the copied text into ChatGPT. This command is registered by the updater and captures its startup, manifest, download, checksum, and client-load messages. If the market menu opens, use Logs → `СКОПИРОВАТЬ ЛОГ` to copy the client status and recent API/runtime events.
+## Why this is not yet a 1:1 port
 
-## Automatic client updates
+The original 3.57 package contains a 797 KB compiled LuaJIT bytecode client and desktop-specific dependencies. The binary is not equivalent to readable Lua source. Windows APIs, DirectX calls, desktop memory addresses and texture bindings cannot be copied unchanged into NeoMloader on Android.
 
-Keep ArzMarket_Updater.lua in the scripts folder. It checks release/update.json on startup and every 6 hours. The bootstrap can update itself as well as the client, so future loader fixes do not require a manual file replacement. When a new release is published, it:
-1. downloads the client and (when needed) the updater only from this repository's HTTPS raw URLs;
-2. checks the byte size and SHA-256 checksum from the manifest;
-3. asks LuaJIT to parse the downloaded Lua before installation;
-4. keeps the previous client and updater as .backup files;
-5. installs the client under lib/ArzMarket_Neo.lua so NeoMloader does not autoload it as a second independent script, and records its version.
+NeoMloader includes many MoonLoader-compatible Lua modules, but the presence of a compatibility module does not make desktop-only APIs available. The port must validate each feature against the target runtime.
 
-The bootstrap also self-updates. The new client and any updated bootstrap start on the next updater/game restart. On first run, known old desktop bytecode / prototype files in the script root are renamed with a .disabled suffix. The updater does not hot-swap a currently running Lua script because that is not safe across all NeoMloader builds.
+## Automatic updates
+
+The updater:
+1. reads `release/update.json`;
+2. downloads only from this repository's HTTPS raw URLs;
+3. verifies byte size and SHA-256;
+4. syntax-checks the staged Lua file with `loadfile`;
+5. preserves a backup before replacing the client.
+
+The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updater's main loop. New releases are loaded on the next updater/game restart; no live hot-swap is attempted.
+
+## Validation
+
+`.github/workflows/lua-check.yml` is configured to parse the updater/client with LuaJIT, run the mocked client smoke test, and verify manifest sizes/checksums. The smoke test now calls the returned `tick()` entrypoint so it exercises the same pending-refresh path that the updater drives.
+
+A mock test is not a substitute for testing the game process, live marketplace data, mimgui touch handling, or Android file permissions. The 0.1.8 device check remains pending.
 
 ## Project files
 
-- ArzMarket_Updater.lua — self-updating bootstrap; install once and keep installed; client is managed below lib/.
-- release/update.json — release switch, version, URL, byte size and SHA-256.
-- release/ArzMarket_Neo.lua — Android client.
-- data/items.json — original public item-name map, mirrored into a local cache by the client.
-- .github/workflows/lua-check.yml — LuaJIT syntax and release-integrity checks.
+- `ArzMarket_Updater.lua` — self-updating bootstrap.
+- `release/update.json` — version, URLs, size and SHA-256.
+- `release/ArzMarket_Neo.lua` — NeoMloader client.
+- `data/items.json` — public item ID/name mapping.
+- `tests/client_smoke.lua` — mocked client test.
+- `.github/workflows/lua-check.yml` — LuaJIT and release validation.
+- `cache (2).zip` — preserved original package archive; do not overwrite.
 
-## Compatibility and status
+## Publishing
 
-Target environment: Arizona Mobile 17.9.8 (1798), Android arm64, NeoMloader.
-
-The original 3.57 package contains LuaJIT bytecode and desktop-only dependencies. The previous Android prototype also crashed at AddImageRounded because its texture parameter type did not match the Android mimgui binding. The new client deliberately avoids texture/image calls.
-
-GitHub Actions has passed LuaJIT syntax checks for the updater and client, run the mocked marketplace UI smoke test (one sale, one buy offer and one lavka), and verified the release size and SHA-256 values. This is not a substitute for testing inside the user's exact NeoMloader runtime; the first in-game run is still the compatibility check.
-
-Marketplace feed format was implemented using the publicly observable api.arz.market/api/getSelectedMarketplace/-1 feed fields and an independently published parser in GloryWater/arizona-lavka. That third-party project is a technical reference, not an official Arizona Market API specification.
-
-## Publishing a new client release
-
-1. Replace release/ArzMarket_Neo.lua with the tested client.
-2. Update version, client_size, and client_sha256 in release/update.json.
-3. Keep enabled: true.
-4. Push to main. The LuaJIT / checksum workflow validates the release.
-
-Do not publish an untested client as a stable release.
+1. Update `release/ArzMarket_Neo.lua`.
+2. Recalculate `client_size` and `client_sha256` in `release/update.json`.
+3. Keep the URL on this repository's HTTPS raw content.
+4. Run the LuaJIT/checksum workflow before treating a release as validated.
