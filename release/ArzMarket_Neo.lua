@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.3"
+local SCRIPT_VERSION = "0.1.4"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
