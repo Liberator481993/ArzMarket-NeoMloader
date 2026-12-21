@@ -4,20 +4,20 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.24"
+local SCRIPT_VERSION = "0.1.25"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
+
+-- Load the low-level network bridge before UI and HTTP libraries so the
+-- packet event dispatcher is available as early as possible during startup.
+local RAKLUA_OK, RAKLUA_MODULE = pcall(require, "RakLua")
+local RAKLUA_ERROR = RAKLUA_OK and "" or tostring(RAKLUA_MODULE)
 
 local imgui = require("mimgui")
 local ffi = require("ffi")
 local requests = require("requests")
 local json = require("cjson")
-
--- NeoMloader exposes low-level RakNet events through its RakLua bridge.
--- Loading this module replaces addEventHandler for packet/RPC events.
-local RAKLUA_OK, RAKLUA_MODULE = pcall(require, "RakLua")
-local RAKLUA_ERROR = RAKLUA_OK and "" or tostring(RAKLUA_MODULE)
 
 local APP = {
     open = imgui.new.bool(false),
