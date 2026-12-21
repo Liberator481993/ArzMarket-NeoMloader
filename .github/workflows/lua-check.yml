@@ -2,7 +2,7 @@ name: Lua release validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, "fix/**"]
     paths:
       - "ArzMarket_Updater.lua"
       - "release/**"
@@ -27,6 +27,9 @@ jobs:
         run: |
           luajit -e "assert(loadfile('ArzMarket_Updater.lua'))"
           luajit -e "assert(loadfile('release/ArzMarket_Neo.lua'))"
+      - name: Assert packet-capture code is absent from active client
+        run: |
+          ! grep -Eq 'scan_raw_packet_for_token|install_game_token_capture|capture_game_api_token|addEventHandler.*onReceivePacket|RakLua' release/ArzMarket_Neo.lua
       - name: Run mocked NeoMloader client smoke test
         run: luajit tests/client_smoke.lua
       - name: Validate release manifest and checksum
