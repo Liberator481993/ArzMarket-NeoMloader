@@ -24,7 +24,7 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.24 (updater 1.3.3)
+## Current release: 0.1.25 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
 - Fixes the Lua forward-declaration scope so a game `setToken` arriving after Marketplace key verification immediately triggers a fresh Marketplace request.
@@ -32,6 +32,7 @@ The client now follows the original 3.57 marketplace data path more closely:
 - Reconstructs the original Telegram/VK marketplace authorization screen: open the official bot/contact through Arizona CEF, obtain the access key with `/start`, enter it in **Аккаунт**, and validate it through `POST /api/checkKey/<key>`.
 - Stores the marketplace key and returned temporary user-agent key locally in `ArzMarketPremium.json`; the key is never written to `LogArz.txt`.
 - Starts the installed client before network update checks and before waiting for SA-MP readiness, because Arizona can emit `event.api.setToken` only once during initial CEF startup.
+- Loads NeoMloader's `RakLua` bridge before UI and HTTP libraries to reduce startup delay before installing the Arizona packet hooks.
 - Loads NeoMloader's `RakLua` bridge, rewinds the shared packet-220 BitStream to bit zero, parses it, and restores the original cursor so other callbacks are not disturbed.
 - Accepts both packet callback layouts: full packet (`220` followed by Arizona sub-ID) and body-only (sub-ID at offset zero); records safe sub-ID counts, packet size, cursor API availability and offsets without logging token contents.
 - Does not queue or repeat Marketplace HTTP requests until both the game API token and the Marketplace key are ready.
