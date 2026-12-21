@@ -6,6 +6,7 @@ on:
     paths:
       - "ArzMarket_Updater.lua"
       - "release/**"
+      - "tests/**"
       - ".github/workflows/lua-check.yml"
   workflow_dispatch:
 
@@ -26,6 +27,8 @@ jobs:
         run: |
           luajit -e "assert(loadfile('ArzMarket_Updater.lua'))"
           luajit -e "assert(loadfile('release/ArzMarket_Neo.lua'))"
+      - name: Run mocked NeoMloader client smoke test
+        run: luajit tests/client_smoke.lua
       - name: Validate release manifest and checksum
         run: |
           python3 - <<'PY'
