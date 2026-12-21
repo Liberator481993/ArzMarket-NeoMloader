@@ -9,14 +9,14 @@ os.remove(test_dir .. "/lib/ArzMarketPremium.json")
 os.remove(test_dir .. "/lib/ArzMarket_items.json")
 os.remove(test_dir .. "/lib/ArzMarket_items.time")
 
-local feed = {{
+local feed = {
     serverId = 42, LavkaUid = 77, username = "SmokeTester", userStatus = 1,
-    items_sell = {{ 101 }}, price_sell = {{ 150000 }}, count_sell = {{ 2 }},
-    items_buy = {{ "202(+5)" }}, price_buy = {{ 90000 }}, count_buy = {{ 1 }}
-}}
-local item_map = {{ ["101"] = "Smoke Ruby", ["202"] = "Smoke Dragon Mask" }}
-local function quote(v) return '"' .. tostring(v):gsub('\', '\\'):gsub('"', '\"') .. '"' end
-local mock_json = {{
+    items_sell = { 101 }, price_sell = { 150000 }, count_sell = { 2 },
+    items_buy = { "202(+5)" }, price_buy = { 90000 }, count_buy = { 1 }
+}
+local item_map = { ["101"] = "Smoke Ruby", ["202"] = "Smoke Dragon Mask" }
+local function quote(v) return '"' .. tostring(v) .. '"' end
+local mock_json = {
     encode = function(v)
         if v.token then return '{"token":' .. quote(v.token) .. ',"server":' .. quote(v.server) .. '}' end
         if v.key then return '{"key":' .. quote(v.key) .. ',"user_temp_key":' .. quote(v.user_temp_key or '') ..
@@ -27,23 +27,23 @@ local mock_json = {{
     end,
     decode = function(raw)
         if raw == "MOCK_AUTH" then
-            return {{ endTime = "31.12.2027", userName = "SmokePremium", UserTempKey = "SMOKE_TEMP_KEY" }}
+            return { endTime = "31.12.2027", userName = "SmokePremium", UserTempKey = "SMOKE_TEMP_KEY" }
         end
         if raw == "MOCK_ITEMS" then return item_map end
-        if raw == "MOCK_MARKET" then return {{ list = feed, queue = 0 }} end
+        if raw == "MOCK_MARKET" then return { list = feed, queue = 0 } end
         error("unexpected mock JSON payload: " .. tostring(raw))
     end
-}}
-local calls = {{ market = 0, auth = 0, last_body = "", last_headers = nil }}
-local mock_requests = {{
-    https_socket = {{}},
+}
+local calls = { market = 0, auth = 0, last_body = "", last_headers = nil }
+local mock_requests = {
+    https_socket = {},
     get = function(url, args)
-        if url:find("items.json", 1, true) then return {{ status_code = 200, text = "MOCK_ITEMS" }} end
+        if url:find("items.json", 1, true) then return { status_code = 200, text = "MOCK_ITEMS" } end
         if url:find("https://api.arz.market/api/getMarketplace/", 1, true) == 1 then
             calls.market = calls.market + 1
             calls.last_body = args and args.data or ""
             calls.last_headers = args and args.headers or nil
-            return {{ status_code = 200, text = "MOCK_MARKET" }}
+            return { status_code = 200, text = "MOCK_MARKET" }
         end
         error("unexpected GET URL: " .. tostring(url))
     end,
@@ -51,30 +51,30 @@ local mock_requests = {{
         calls.auth = calls.auth + 1
         assert(url == "https://api.arz.market/api/checkKey/SMOKE_PREMIUM_KEY", "wrong key-check URL")
         assert(args.headers["Content-Type"] == "application/json; charset=utf-8", "missing auth content type")
-        return {{ status_code = 201, text = "MOCK_AUTH" }}
+        return { status_code = 201, text = "MOCK_AUTH" }
     end
-}}
-local new = {{
+}
+local new = {
     bool = ffi.typeof("bool[1]"),
     int = ffi.typeof("int[1]"),
-    char = setmetatable({{}}, {{ __index = function(_, n)
+    char = setmetatable({}, { __index = function(_, n)
         return function(initial)
             local size = tonumber(n)
             local b = ffi.new("char[?]", size)
             if type(initial) == "string" and #initial > 0 then ffi.copy(b, initial, math.min(#initial, size - 1)) end
             return b
         end
-    end }})
-}}
+    end })
+}
 local frame_condition, frame_draw, click_target
-local drawn_text = {{}}
-local mock_imgui = {{
+local drawn_text = {}
+local mock_imgui = {
     new = new,
-    Col = {{ WindowBg = 0, Border = 1, ChildBg = 2, Button = 3, ButtonHovered = 4, ButtonActive = 5 }},
-    Cond = {{ FirstUseEver = 4 }},
-    ImVec2 = function(x,y) return {{x=x,y=y}} end,
-    ImVec4 = function(x,y,z,w) return {{x=x,y=y,z=z,w=w}} end,
-    GetIO = function() return {{ DisplaySize = {{x=740,y=360}} }} end,
+    Col = { WindowBg = 0, Border = 1, ChildBg = 2, Button = 3, ButtonHovered = 4, ButtonActive = 5 },
+    Cond = { FirstUseEver = 4 },
+    ImVec2 = function(x,y) return {x=x,y=y} end,
+    ImVec4 = function(x,y,z,w) return {x=x,y=y,z=z,w=w} end,
+    GetIO = function() return { DisplaySize = {x=740,y=360} } end,
     OnFrame = function(c,d) frame_condition,frame_draw=c,d end,
     SetNextWindowSize = function() end, PushStyleColor = function() end, PopStyleColor = function() end,
     Begin = function() return true end, End = function() end, SameLine = function() end,
@@ -82,26 +82,26 @@ local mock_imgui = {{
     TextUnformatted = function(v) drawn_text[#drawn_text+1]=tostring(v) end,
     Button = function(label) if click_target==label then click_target=nil; return true end return false end,
     InputText = function(label, buffer)
-        local values = {{
+        local values = {
             ["Игровой API-токен"]="SMOKE_MANUAL_GAME_TOKEN",
             ["ID сервера"]="42",
             ["Ключ Marketplace"]="SMOKE_PREMIUM_KEY"
-        }}
+        }
         if values[label] then ffi.fill(buffer, ffi.sizeof(buffer), 0); ffi.copy(buffer, values[label]) end
         return false
     end,
     InputInt = function() return false end
-}}
+}
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
 -- No RakLua or packet callback API is provided: the client must not require either.
-thisScript = function() return {{ path = test_dir .. "/lib/ArzMarket_Neo.lua" }} end
-local commands, game_ready = {{}}, false
+thisScript = function() return { path = test_dir .. "/lib/ArzMarket_Neo.lua" } end
+local commands, game_ready = {}, false
 sampRegisterChatCommand = function(name, fn) assert(game_ready); commands[name]=fn end
-local logs = {{}}
+local logs = {}
 local old_print = print
-print = function(...) local p={{}}; for i=1,select("#",...) do p[#p+1]=tostring(select(i,...)) end; logs[#logs+1]=table.concat(p," ") end
+print = function(...) local p={}; for i=1,select("#",...) do p[#p+1]=tostring(select(i,...)) end; logs[#logs+1]=table.concat(p," ") end
 
 local chunk,err=loadfile("release/ArzMarket_Neo.lua")
 assert(chunk,"client parse failed: "..tostring(err))
