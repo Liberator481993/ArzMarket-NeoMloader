@@ -288,6 +288,8 @@ local function save_game_auth(token, server)
     return write_file(AUTH_PATH, encoded) == true
 end
 
+local refresh_marketplace
+
 local function capture_game_api_token(text)
     if type(text) ~= "string" or not text:find("event.api.setToken", 1, true) then return end
     local token = text:match('"token"%s*:%s*"([^"]+)"')
@@ -328,7 +330,6 @@ local function load_game_auth()
     end
 end
 
-local refresh_marketplace
 local PREMIUM_AUTH_PATH = join_path(BASE_DIR, "ArzMarketPremium.json")
 
 local function set_char_buffer(buffer, value)
