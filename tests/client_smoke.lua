@@ -353,6 +353,10 @@ assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (
     "body-only layout was not recognized")
 assert(diagnostic_log:find("Дополнительный перехват включён: onReceiveRpc", 1, true),
     "RPC observer was not installed")
+assert(diagnostic_log:find("Arizona CEF display найден через onReceiveRpc (subId 17)", 1, true),
+    "RPC 220 CEF payload was not recognized")
+assert(not diagnostic_log:find("SMOKE_RPC_TOKEN", 1, true),
+    "RPC game API token leaked into diagnostics")
 assert(diagnostic_log:find("packet_text safe sample:", 1, true),
     "sanitized packet_text sample was not logged")
 assert(diagnostic_log:find('"token":"[REDACTED]"', 1, true),
