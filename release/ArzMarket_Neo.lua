@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.30"
+local SCRIPT_VERSION = "0.1.31"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -59,7 +59,7 @@ local APP = {
     game_server_id = "",
     waiting_reason = nil,
     commands_registered = false,
-    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не установлен", checked_at = "—", error = "—", raklua_status = "Не проверено", packet_callbacks = 0, packet_220_count = 0, last_packet_subid = "—", token_events = 0, parse_errors = 0, subid_counts = {} }
+    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не установлен", checked_at = "—", error = "—", raklua_status = "Не проверено", packet_callbacks = 0, packet_220_count = 0, last_packet_subid = "—", last_subid_after_8 = "—", token_events = 0, parse_errors = 0, subid_counts = {}, subid_after_8_counts = {} }
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -80,6 +80,12 @@ local function build_diagnostic_report()
         subid_parts[#subid_parts + 1] = tostring(sub_id) .. "=" .. tostring(count)
     end
     table.sort(subid_parts)
+    local subid_after_8_parts = {}
+    for sub_id, count in pairs(APP.cef_diag.subid_after_8_counts or {}) do
+        subid_after_8_parts[#subid_after_8_parts + 1] = tostring(sub_id) .. "=" .. tostring(count)
+    end
+    table.sort(subid_after_8_parts)
+    local subid_after_8_summary = #subid_after_8_parts > 0 and table.concat(subid_after_8_parts, ", ") or "—"
     local subid_summary = #subid_parts > 0 and table.concat(subid_parts, ", ") or "—"
     local lines = {
         "ARZMARKET NEOMLOADER DIAGNOSTICS",
@@ -112,6 +118,7 @@ local function build_diagnostic_report()
         "Packet 220 seen: " .. tostring(APP.cef_diag.packet_220_count),
         "Packet 220 last sub-ID: " .. tostring(APP.cef_diag.last_packet_subid),
         "Packet 220 sub-ID counts: " .. subid_summary,
+        "Packet 220 sub-ID after 8 bits counts: " .. subid_after_8_summary,
         "CEF setToken events: " .. tostring(APP.cef_diag.token_events),
         "Packet parser errors: " .. tostring(APP.cef_diag.parse_errors),
         "CEF check time: " .. tostring(APP.cef_diag.checked_at),
@@ -381,18 +388,28 @@ local function install_game_token_capture()
             local first = tonumber(raknetBitStreamReadInt8(bs))
             if first == nil then error("empty packet 220") end
             first = first % 256
-            local sub
-            if first == 220 then
-                sub = tonumber(raknetBitStreamReadInt8(bs))
+            local second = tonumber(raknetBitStreamReadInt8(bs))
+            if second ~= nil then
+                second = second % 256
+                d.last_subid_after_8 = tostring(second)
+                d.subid_after_8_counts[second] = (d.subid_after_8_counts[second] or 0) + 1
+            end
+            -- PC MoonLoader's documented packet layout skips 8 bits before the CEF sub-ID.
+            -- Android bridges may instead expose the sub-ID as the first byte.
+            local sub, sub_at_first
+            if first == 220 or second == 17 then
+                sub, sub_at_first = second, false
             else
-                -- Some Android bridges expose the packet body without its ID.
-                sub = first
+                sub, sub_at_first = first, true
             end
             if sub == nil then error("missing Arizona sub-ID") end
-            sub = sub % 256
             d.last_packet_subid = tostring(sub)
             d.subid_counts[sub] = (d.subid_counts[sub] or 0) + 1
             if sub ~= 17 then return nil, sub end
+            if sub_at_first then
+                local offset_ok, offset_result = pcall(set_offset, bs, 8)
+                if not offset_ok or offset_result == false then error("cannot align first-byte sub-ID") end
+            end
 
             if type(raknetBitStreamIgnoreBits) == "function" then
                 raknetBitStreamIgnoreBits(bs, 32)
@@ -1170,11 +1187,15 @@ local function draw_auth_diagnostics()
     imgui.TextUnformatted("RakLua: " .. d.raklua_status)
     imgui.TextUnformatted("BitStream: " .. d.decode_status)
     imgui.TextUnformatted("Перехват onReceivePacket: " .. d.hook_status)
-    imgui.TextUnformatted("Пакетов 220: " .. tostring(d.packet_220_count) .. " | последний subID: " .. d.last_packet_subid)
+    imgui.TextUnformatted("Пакетов 220: " .. tostring(d.packet_220_count) .. " | последний subID: " .. d.last_packet_subid .. " | после 8 бит: " .. tostring(d.last_subid_after_8))
     local subid_parts = {}
     for sub_id, count in pairs(d.subid_counts or {}) do subid_parts[#subid_parts + 1] = tostring(sub_id) .. "=" .. tostring(count) end
     table.sort(subid_parts)
     imgui.TextUnformatted("Счётчики subID: " .. (#subid_parts > 0 and table.concat(subid_parts, ", ") or "—"))
+    local after8_parts = {}
+    for sub_id, count in pairs(d.subid_after_8_counts or {}) do after8_parts[#after8_parts + 1] = tostring(sub_id) .. "=" .. tostring(count) end
+    table.sort(after8_parts)
+    imgui.TextUnformatted("Счётчики subID после 8 бит: " .. (#after8_parts > 0 and table.concat(after8_parts, ", ") or "—"))
     imgui.TextUnformatted("Событий setToken: " .. tostring(d.token_events) .. " | ошибок чтения: " .. tostring(d.parse_errors))
     imgui.TextUnformatted("Последняя проверка: " .. d.checked_at)
     if d.error ~= "—" then imgui.TextUnformatted("Примечание: " .. d.error) end
