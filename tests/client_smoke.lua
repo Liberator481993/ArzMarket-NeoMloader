@@ -254,6 +254,8 @@ assert(type(frame_condition) == "function" and type(frame_draw) == "function", "
 -- Simulate the one-shot Arizona CEF auth event before SA-MP chat commands exist.
 assert(type(event_handlers.onReceivePacket) == "function",
     "Arizona onReceivePacket handler was not registered")
+assert(type(event_handlers.onReceiveRpc) == "function",
+    "Arizona onReceiveRpc observer was not registered")
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "packet reader did not restore the shared BitStream offset")
 samp_api_ready = true
@@ -324,6 +326,19 @@ body_auth_file:close()
 assert(body_auth_contents:find("SMOKE_BODY_TOKEN", 1, true), "body-only packet token was not captured")
 assert(body_auth_contents:find('"server":"44"', 1, true), "body-only packet server ID was not captured")
 
+-- Some builds may route Arizona's CEF display through incoming RPC 220.
+local rpc_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_RPC_TOKEN","server":45}`)'
+packet_text = rpc_text
+packet_values = { 17, 45, #rpc_text, 0, rpc_text }
+packet_read_index = 2
+event_handlers.onReceiveRpc(220, packet_bs)
+assert(packet_read_index == 2, "RPC 220 parser did not restore the shared BitStream offset")
+local rpc_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(rpc_auth_file, "RPC game auth was not persisted")
+local rpc_auth_contents = rpc_auth_file:read("*a")
+rpc_auth_file:close()
+assert(rpc_auth_contents:find("SMOKE_RPC_TOKEN", 1, true), "RPC 220 CEF token was not captured")
+
 -- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
 event_handlers.onReceivePacket(101, packet_bs)
 packet_values = { 220, 84 }
@@ -336,6 +351,8 @@ assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id +
     "packet-ID layout was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (sub-ID at offset zero))", 1, true),
     "body-only layout was not recognized")
+assert(diagnostic_log:find("Дополнительный перехват включён: onReceiveRpc", 1, true),
+    "RPC observer was not installed")
 assert(diagnostic_log:find("packet_text safe sample:", 1, true),
     "sanitized packet_text sample was not logged")
 assert(diagnostic_log:find('"token":"[REDACTED]"', 1, true),
