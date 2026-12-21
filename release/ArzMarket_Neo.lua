@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.2"
+local SCRIPT_VERSION = "0.1.3"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -43,6 +43,36 @@ local function log(message)
     APP.logs[#APP.logs + 1] = line
     if #APP.logs > 120 then table.remove(APP.logs, 1) end
     print("[ArzMarket] " .. tostring(message))
+end
+
+local function build_diagnostic_report()
+    local lines = {
+        "ARZMARKET NEOMLOADER DIAGNOSTICS",
+        "Client: " .. SCRIPT_VERSION,
+        "Time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+        "Status: " .. tostring(APP.status),
+        "Ready: " .. tostring(APP.ready),
+        "Loading: " .. tostring(APP.loading),
+        "Error: " .. tostring(APP.error),
+        "Users: " .. tostring(APP.last_total_users),
+        "Shops: " .. tostring(APP.last_shop_count),
+        "Sell offers: " .. tostring(APP.last_sell_count),
+        "Buy offers: " .. tostring(APP.last_buy_count),
+        "Lua: " .. tostring(_VERSION),
+        "",
+        "EVENT LOG:"
+    }
+    for i = 1, #APP.logs do lines[#lines + 1] = APP.logs[i] end
+    return table.concat(lines, "\\n")
+end
+
+local function copy_diagnostic_report()
+    local report = build_diagnostic_report()
+    local copied, err = false, "clipboard API unavailable"
+    if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
+    elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
+    if copied then log("Диагностика скопирована в буфер обмена. Вставь её сюда.")
+    else log("Копирование не сработало: " .. tostring(err)) end
 end
 
 local function safe_number(value, fallback)
@@ -469,7 +499,10 @@ end
 
 local function draw_logs()
     imgui.TextUnformatted("Последние события клиента")
+    if imgui.Button("СКОПИРОВАТЬ ЛОГ") then copy_diagnostic_report() end
+    imgui.SameLine()
     if imgui.Button("Очистить лог") then APP.logs = {} end
+    imgui.TextUnformatted("Для лога загрузчика используй /arzlogcopy.")
     imgui.Separator()
     imgui.BeginChild("##arz_logs", imgui.ImVec2(0, 0), false)
     for i = #APP.logs, 1, -1 do imgui.TextUnformatted(APP.logs[i]) end
