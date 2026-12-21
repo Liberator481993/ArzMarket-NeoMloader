@@ -92,6 +92,7 @@ local mock_imgui = {
     Col = { WindowBg = 0, Border = 1, ChildBg = 2, Button = 3, ButtonHovered = 4, ButtonActive = 5 },
     Cond = { FirstUseEver = 4 },
     ImVec2 = function(x, y) return { x = x, y = y } end,
+    ImVec4 = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end,
     GetIO = function() return { DisplaySize = { x = 740, y = 360 } } end,
     OnFrame = function(condition, draw)
         frame_condition = condition
