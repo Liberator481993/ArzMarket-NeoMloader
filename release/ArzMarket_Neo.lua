@@ -43,6 +43,10 @@ local function log(message)
     APP.logs[#APP.logs + 1] = line
     if #APP.logs > 120 then table.remove(APP.logs, 1) end
     print("[ArzMarket] " .. tostring(message))
+    pcall(function()
+        local f = io.open("/sdcard/Android/media/com.arizona21.game.web/neomloader/ArzMarket_client.log", "a")
+        if f then f:write(os.date("%Y-%m-%d %H:%M:%S") .. " [Client] " .. tostring(message) .. "\\n"); f:close() end
+    end)
 end
 
 local function build_diagnostic_report()
@@ -562,15 +566,20 @@ imgui.OnFrame(
 )
 
 local function start_runtime()
+    log("Entrypoint reached; lua_thread type=" .. type(lua_thread) ..
+        ", sampRegisterChatCommand type=" .. type(sampRegisterChatCommand) ..
+        ", isSampAvailable type=" .. type(isSampAvailable))
     if type(lua_thread) ~= "table" or type(lua_thread.create) ~= "function" then
         log("Критическая ошибка: lua_thread.create недоступен")
         return
     end
 
     lua_thread.create(function()
+        log("Runtime thread started; waiting for SA-MP.")
         while type(isSampAvailable) == "function" and not isSampAvailable() do
             wait(250)
         end
+        log("SA-MP wait finished; registration API type=" .. type(sampRegisterChatCommand))
 
         if type(sampRegisterChatCommand) ~= "function" then
             log("sampRegisterChatCommand недоступен")
@@ -581,12 +590,14 @@ local function start_runtime()
             APP.open[0] = not APP.open[0]
             if APP.open[0] and not APP.ready then refresh_marketplace() end
         end
-        sampRegisterChatCommand("crr", toggle_menu)
-        sampRegisterChatCommand("arzmarket", toggle_menu)
-
-        sampRegisterChatCommand("arzrefresh", function()
+        local reg_ok, reg_err = pcall(sampRegisterChatCommand, "crr", toggle_menu)
+        if not reg_ok then log("Register /crr failed: " .. tostring(reg_err)); return end
+        local alias_ok, alias_err = pcall(sampRegisterChatCommand, "arzmarket", toggle_menu)
+        if not alias_ok then log("Register /arzmarket failed: " .. tostring(alias_err)) end
+        local refresh_ok, refresh_err = pcall(sampRegisterChatCommand, "arzrefresh", function()
             refresh_marketplace()
         end)
+        if not refresh_ok then log("Register /arzrefresh failed: " .. tostring(refresh_err)) end
 
         log("Клиент " .. SCRIPT_VERSION .. " запущен. Команды: /crr, /arzmarket, /arzrefresh")
         refresh_marketplace()
