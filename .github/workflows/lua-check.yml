@@ -39,6 +39,7 @@ jobs:
           assert manifest.get("enabled") is True
           client_digest = hashlib.sha256(client).hexdigest()
           updater_digest = hashlib.sha256(updater).hexdigest()
+          print(f"MEASURED client_size={len(client)} client_sha256={client_digest}")
           assert manifest.get("client_size") == len(client), "client_size mismatch"
           assert manifest.get("client_sha256") == client_digest, "client_sha256 mismatch"
           assert manifest.get("client_url", "").startswith(
