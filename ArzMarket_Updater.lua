@@ -94,8 +94,9 @@ local function install_client(dir, manifest)
     if tonumber(manifest.client_size) and #body ~= tonumber(manifest.client_size) then
         return false, "download size mismatch"
     end
-    if type(manifest.client_sha256) ~= "string" or not manifest.client_sha256:match("^%x%x%x%x%x%x%x%x") then
-        return false, "manifest has no SHA-256 checksum"
+    if type(manifest.client_sha256) ~= "string" or #manifest.client_sha256 ~= 64
+        or not manifest.client_sha256:match("^%x+$") then
+        return false, "manifest has no valid SHA-256 checksum"
     end
     local hash_ok, actual_hash = pcall(function()
         local sha = require("sha256")
