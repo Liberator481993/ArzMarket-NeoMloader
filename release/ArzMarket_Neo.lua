@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.12"
+local SCRIPT_VERSION = "0.1.13"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -46,8 +46,8 @@ local APP = {
     auth_ready = false,
     game_api_token = "",
     game_server_id = "",
-    packet_probe_count = 0,
-    rpc_probe_count = 0,
+    arizona_packet_count = 0,
+    cef_display_count = 0,
     packet_text_seen = false
 }
 
@@ -83,6 +83,8 @@ local function build_diagnostic_report()
         "API records: " .. tostring(APP.last_api_records),
         "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
+        "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
+        "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -262,86 +264,92 @@ local function redact_packet_sample(payload)
 end
 
 local function install_game_token_capture()
-    local ok, sampev = pcall(require, "samp.events")
-    if not ok or type(sampev) ~= "table" or type(sampev.INTERFACE) ~= "table"
-        or type(sampev.INTERFACE.INCOMING_PACKETS) ~= "table"
-        or type(sampev.INTERFACE.INCOMING_RPCS) ~= "table" then
-        log("Перехват игрового API-токена недоступен: samp.events")
+    if type(addEventHandler) ~= "function" then
+        log("Перехват игрового API-токена недоступен: addEventHandler")
         return false
     end
 
-    local function make_cef_reader(source)
-        return function(bs)
-            local read_ok, payload = pcall(function()
-                if not bs or bs == 0 then return "" end
-                -- NeoMloader samp.events v4 skips 8 bits for packets before
-                -- this reader; incoming RPC readers start at bit zero.
-                local marker = tonumber(raknetBitStreamReadInt8(bs)) or -1
-                if marker ~= 17 then
-                    local counter_key = source == "packet220" and "packet_probe_count" or "rpc_probe_count"
-                    APP[counter_key] = (APP[counter_key] or 0) + 1
-                    if APP[counter_key] <= 5 then
-                        log(source .. " probe: marker=" .. tostring(marker) .. " (not CEF)")
-                    end
-                    return ""
+    -- Arizona packet 220 is multiplexed: outer packet ID, then a one-byte
+    -- Arizona sub-ID. onArizonaDisplay is sub-ID 17:
+    -- u32 server_id, u16 text_length, u8 encoded, then string data.
+    local function on_receive_packet(id, bs)
+        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
+
+        local get_offset = raknetBitStreamGetReadOffset
+        local set_offset = raknetBitStreamSetReadOffset
+        local saved_offset
+        if type(get_offset) == "function" and type(set_offset) == "function" then
+            local offset_ok, offset = pcall(get_offset, bs)
+            if offset_ok then saved_offset = offset end
+        end
+
+        local read_ok, sub_id, payload = pcall(function()
+            raknetBitStreamIgnoreBits(bs, 8)
+            local sub = tonumber(raknetBitStreamReadInt8(bs)) or -1
+            APP.arizona_packet_count = APP.arizona_packet_count + 1
+
+            if sub ~= 17 then
+                APP.arizona_subids = APP.arizona_subids or {}
+                local count = (APP.arizona_subids[sub] or 0) + 1
+                APP.arizona_subids[sub] = count
+                if count == 1 and (APP.arizona_unique_subids or 0) < 12 then
+                    APP.arizona_unique_subids = (APP.arizona_unique_subids or 0) + 1
+                    log("Arizona packet 220 subId=" .. tostring(sub))
                 end
-                raknetBitStreamIgnoreBits(bs, 32)
-                local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-                local compressed = tonumber(raknetBitStreamReadInt8(bs)) or 0
-                if length <= 0 or length > 65535 then
-                    log(source .. " probe: CEF marker found, invalid length=" .. tostring(length))
-                    return ""
-                end
-                local text
-                if compressed ~= 0 then
-                    text = raknetBitStreamDecodeString(bs, length + compressed) or ""
-                else
-                    text = raknetBitStreamReadString(bs, length) or ""
-                end
-                local has_event = text:find("event.api.setToken", 1, true) ~= nil
+                return sub, nil
+            end
+
+            local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
+            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+            local encoded = tonumber(raknetBitStreamReadInt8(bs)) or 0
+            if length <= 0 or length > 65535 then
+                log("Arizona onArizonaDisplay: некорректная длина=" .. tostring(length))
+                return sub, nil
+            end
+
+            local text
+            if encoded == 0 then
+                text = raknetBitStreamReadString(bs, length) or ""
+            else
+                text = raknetBitStreamDecodeString(bs, length + 1) or ""
+            end
+            return sub, type(text) == "string" and text or ""
+        end)
+
+        if saved_offset ~= nil then
+            pcall(set_offset, bs, saved_offset)
+        end
+        if not read_ok then
+            log("Arizona packet 220: ошибка чтения (подробности скрыты)")
+            return
+        end
+
+        if sub_id == 17 then
+            APP.cef_display_count = APP.cef_display_count + 1
+            log("Arizona onArizonaDisplay получен")
+            if type(payload) == "string" and payload ~= "" then
+                local has_event = payload:find("event.api.setToken", 1, true) ~= nil
                 if has_event and not APP.packet_text_seen then
                     APP.packet_text_seen = true
-                    local has_token_key = text:find('"token"', 1, true) ~= nil
-                    local has_server_key = text:find('"server"', 1, true) ~= nil
-                    log(source .. " text probe: bytes=" .. tostring(#text) ..
-                        "; compressed=" .. tostring(compressed ~= 0) ..
-                        "; setToken_event=true" ..
-                        "; token_field=" .. tostring(has_token_key) ..
-                        "; server_field=" .. tostring(has_server_key))
-                    local safe_sample = redact_packet_sample(text)
+                    log("Arizona CEF setToken найден; длина текста=" .. tostring(#payload))
+                    local safe_sample = redact_packet_sample(payload)
                     if safe_sample then
                         log("packet_text safe sample: " .. safe_sample)
                     else
                         log("packet_text safe sample suppressed: token value was not safely recognized")
                     end
                 end
-                return text
-            end)
-            if not read_ok then
-                log(source .. " probe: reader error (details suppressed)")
-                payload = ""
+                capture_game_api_token(payload)
             end
-            return { type(payload) == "string" and payload or "" }
         end
     end
 
-    -- Keep both transports under observation: Arizona's CEF bridge may be
-    -- delivered as a RakNet packet OR as an RPC depending on client build.
-    sampev.INTERFACE.INCOMING_PACKETS[220] = {
-        "onArzMarketTokenPacket",
-        make_cef_reader("packet220")
-    }
-    sampev.INTERFACE.INCOMING_RPCS[220] = {
-        "onArzMarketTokenRpc",
-        make_cef_reader("rpc220")
-    }
-    sampev.onArzMarketTokenPacket = function(text)
-        capture_game_api_token(text)
+    local ok, err = pcall(addEventHandler, "onReceivePacket", on_receive_packet)
+    if not ok then
+        log("Не удалось подключить onReceivePacket: " .. tostring(err))
+        return false
     end
-    sampev.onArzMarketTokenRpc = function(text)
-        capture_game_api_token(text)
-    end
-    log("Перехват игрового API-токена подключён (packet 220 + RPC 220)")
+    log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
     return true
 end
 
