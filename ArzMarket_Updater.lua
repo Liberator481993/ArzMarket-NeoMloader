@@ -50,13 +50,16 @@ local function http_get(url)
     if not ok or not requests or type(requests.get) ~= "function" then
         return nil, "NeoMloader requests module unavailable"
     end
-    local good, response = pcall(requests.get, url)
+    local good, response = pcall(requests.get, url, {
+        timeout = 25,
+        headers = { ["Accept"] = "application/json, text/plain, */*" }
+    })
     if not good or not response then return nil, tostring(response) end
-    local status = response.status_code or response.status
-    if status and tonumber(status) ~= 200 then
+    local status = tonumber(response.status_code) or 0
+    if status ~= 200 then
         return nil, "HTTP " .. tostring(status)
     end
-    local body = response.text or response.content or response.body
+    local body = response.text
     if type(body) ~= "string" or #body == 0 then
         return nil, "empty HTTP response"
     end
@@ -80,9 +83,30 @@ local function install_client(dir, manifest)
         return false, "manifest client_url must be HTTPS"
     end
 
+    local allowed_prefix = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/"
+    if manifest.client_url:sub(1, #allowed_prefix) ~= allowed_prefix then
+        return false, "client_url is outside the trusted GitHub release repository"
+    end
+
     local body, err = http_get(manifest.client_url)
     if not body then return false, "client download failed: " .. tostring(err) end
     if #body < 100 then return false, "downloaded client is unexpectedly small" end
+    if tonumber(manifest.client_size) and #body ~= tonumber(manifest.client_size) then
+        return false, "download size mismatch"
+    end
+    if type(manifest.client_sha256) ~= "string" or not manifest.client_sha256:match("^%x%x%x%x%x%x%x%x") then
+        return false, "manifest has no SHA-256 checksum"
+    end
+    local hash_ok, actual_hash = pcall(function()
+        local sha = require("sha256")
+        return sha.hex(body)
+    end)
+    if not hash_ok or type(actual_hash) ~= "string" then
+        return false, "SHA-256 library unavailable: " .. tostring(actual_hash)
+    end
+    if string.lower(actual_hash) ~= string.lower(manifest.client_sha256) then
+        return false, "client SHA-256 mismatch"
+    end
 
     local target = join(dir, CLIENT_NAME)
     local temp = target .. ".download"
@@ -158,7 +182,8 @@ local function check_update(dir)
     local installed = read_all(version_path)
     installed = installed and installed:gsub("%s+", "") or ""
 
-    if installed == manifest.version and read_all(join(dir, CLIENT_NAME)) then
+    local current_chunk = loadfile(join(dir, CLIENT_NAME))
+    if installed == manifest.version and current_chunk then
         log("Already up to date: " .. manifest.version)
         return true
     end
