@@ -1,0 +1,53 @@
+name: Build Grok investigation bundle
+on:
+  push:
+    branches: [main]
+    paths:
+      - "GROK_PROMPT_RU.md"
+      - "GROK_DEVICE_RESULT.txt"
+      - "HANDOFF.md"
+      - "PORT_AUDIT.md"
+      - "README.md"
+      - "CLAUDE_PROMPT.md"
+      - "release/**"
+      - "ArzMarket_Updater.lua"
+      - "tests/**"
+      - "evidence/**"
+      - "archive/**"
+      - "cache (2).zip"
+      - ".github/workflows/decompile-original.yml"
+      - ".github/workflows/lua-check.yml"
+      - ".github/workflows/grok-bundle.yml"
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble investigation bundle
+        run: |
+          set -euo pipefail
+          mkdir -p grok-bundle/{original,client,tests,docs,evidence,workflows}
+          cp "cache (2).zip" grok-bundle/original/
+          cp GROK_PROMPT_RU.md GROK_DEVICE_RESULT.txt grok-bundle/
+          cp HANDOFF.md PORT_AUDIT.md README.md CLAUDE_PROMPT.md grok-bundle/docs/
+          cp release/ArzMarket_Neo.lua release/update.json grok-bundle/client/
+          cp ArzMarket_Updater.lua grok-bundle/client/
+          cp tests/client_smoke.lua grok-bundle/tests/
+          cp evidence/LogArz-device.txt grok-bundle/evidence/
+          cp .github/workflows/decompile-original.yml .github/workflows/lua-check.yml grok-bundle/workflows/
+          cat > grok-bundle/BUNDLE_INDEX.txt <<'EOF'
+          ArzMarket 3.57 -> NeoMloader investigation bundle.
+          Original cache archive is included unchanged under original/.
+          No user auth JSON, premium key, game token or cookies are included.
+          Start with GROK_PROMPT_RU.md, then docs/HANDOFF.md and docs/PORT_AUDIT.md.
+          Treat CI as mocked validation only; real Android token capture remains unproven.
+          EOF
+          cd grok-bundle
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cd ..
+          zip -qr ArzMarket_Grok_Investigation.zip grok-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArzMarket_Grok_Investigation
+          path: ArzMarket_Grok_Investigation.zip
+          retention-days: 14
