@@ -11,7 +11,7 @@ Install **only** `ArzMarket_Updater.lua` into:
 [Download ArzMarket_Updater.lua](https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua)
 
 
-Keep the updater in that folder. It downloads the current client automatically; no manual ZIP replacement is needed. It downloads the current client and item map automatically from this repository's release manifest.
+Keep the updater in that folder. It downloads the current client and item map automatically from this repository's release manifest; no manual ZIP replacement is needed.
 
 ## Commands
 
