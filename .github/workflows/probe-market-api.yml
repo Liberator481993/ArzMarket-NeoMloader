@@ -28,19 +28,19 @@ jobs:
             local body_mode="$4"
             local status
             local bytes
-            local args=(--silent --show-error --location --max-time 30 --output "/tmp/arz-probe/\${label}.json" --write-out '%{http_code}')
+            local args=(--silent --show-error --location --max-time 30 --output "/tmp/arz-probe/${label}.json" --write-out '%{http_code}')
             if [ "$method" = "GET" ]; then args+=(--get); fi
             if [ "$body_mode" = "json" ]; then
               args+=(--request GET --header 'Content-Type: application/json' --data-raw "$BODY")
             fi
-            status="$(curl "\${args[@]}" "$url" || true)"
-            if [ -f "/tmp/arz-probe/\${label}.json" ]; then
-              bytes="$(wc -c < "/tmp/arz-probe/\${label}.json")"
+            status="$(curl "${args[@]}" "$url" || true)"
+            if [ -f "/tmp/arz-probe/${label}.json" ]; then
+              bytes="$(wc -c < "/tmp/arz-probe/${label}.json")"
             else
               bytes=0
             fi
-            echo "=== \${label}: HTTP=\${status:-transport-error} bytes=$bytes ==="
-            python3 - "$status" "/tmp/arz-probe/\${label}.json" <<'PY'
+            echo "=== ${label}: HTTP=${status:-transport-error} bytes=$bytes ==="
+            python3 - "$status" "/tmp/arz-probe/${label}.json" <<'PY'
           import json, pathlib, sys
           status, filename = sys.argv[1:]
           p = pathlib.Path(filename)
