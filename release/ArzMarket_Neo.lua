@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.9"
+local SCRIPT_VERSION = "0.1.10"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -45,7 +45,9 @@ local APP = {
     last_api_sample_keys = "—",
     auth_ready = false,
     game_api_token = "",
-    game_server_id = ""
+    game_server_id = "",
+    packet_probe_count = 0,
+    packet_text_seen = false
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -249,18 +251,46 @@ local function install_game_token_capture()
         function(bs)
             local read_ok, text = pcall(function()
                 if not bs or bs == 0 then return "" end
-                -- samp.events already skips the packet ID byte for incoming packets.
-                if raknetBitStreamReadInt8(bs) ~= 17 then return "" end
+                -- samp.events.core skips the incoming packet ID (8 bits) before this reader.
+                local marker = tonumber(raknetBitStreamReadInt8(bs)) or -1
+                if marker ~= 17 then
+                    APP.packet_probe_count = APP.packet_probe_count + 1
+                    if APP.packet_probe_count <= 3 then
+                        log("packet220 probe: marker=" .. tostring(marker) .. " (not CEF)")
+                    end
+                    return ""
+                end
                 raknetBitStreamIgnoreBits(bs, 32)
                 local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
                 local compressed = tonumber(raknetBitStreamReadInt8(bs)) or 0
-                if length <= 0 or length > 65535 then return "" end
-                if compressed ~= 0 then
-                    return raknetBitStreamDecodeString(bs, length + compressed) or ""
+                if length <= 0 or length > 65535 then
+                    log("packet220 probe: CEF marker found, invalid length=" .. tostring(length))
+                    return ""
                 end
-                return raknetBitStreamReadString(bs, length) or ""
+                local payload
+                if compressed ~= 0 then
+                    payload = raknetBitStreamDecodeString(bs, length + compressed) or ""
+                else
+                    payload = raknetBitStreamReadString(bs, length) or ""
+                end
+                if not APP.packet_text_seen then
+                    APP.packet_text_seen = true
+                    local has_event = payload:find("event.api.setToken", 1, true) ~= nil
+                    local has_token_key = payload:find('"token"', 1, true) ~= nil
+                    local has_server_key = payload:find('"server"', 1, true) ~= nil
+                    log("packet_text probe: bytes=" .. tostring(#payload) ..
+                        "; compressed=" .. tostring(compressed ~= 0) ..
+                        "; setToken_event=" .. tostring(has_event) ..
+                        "; token_field=" .. tostring(has_token_key) ..
+                        "; server_field=" .. tostring(has_server_key))
+                end
+                return payload
             end)
-            return { read_ok and type(text) == "string" and text or "" }
+            if not read_ok then
+                log("packet220 probe: reader error (details suppressed)")
+                text = ""
+            end
+            return { type(text) == "string" and text or "" }
         end
     }
     sampev.onArzMarketTokenPacket = function(text)
