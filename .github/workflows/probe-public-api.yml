@@ -57,4 +57,9 @@ jobs:
             probe "arz_market_root_$mode" 'https://api.arz.market/api/getMarketplace' "$mode"
             probe "arz_reserve_$mode" 'https://reserve-api.arz.market/' "$mode"
           done
+          echo "=== THIRD-PARTY LAVKA BFF CHECK ==="
+          probe "bff_health" 'https://lavka.glorysyntax.live/api/health' env
+          probe "bff_servers" 'https://lavka.glorysyntax.live/api/marketplace/servers' env
+          probe "bff_offers" 'https://lavka.glorysyntax.live/api/marketplace/offers?server_id=1&sort_order=desc' env
+          probe "bff_lavkas" 'https://lavka.glorysyntax.live/api/marketplace/lavkas?server_id=1' env
           echo "=== END ==="
