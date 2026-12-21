@@ -1,0 +1,178 @@
+--[[
+  Arizona Market / NeoMloader automatic updater
+  Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
+  It checks update.json on GitHub and installs a validated Lua client beside itself.
+  Current manifest is intentionally disabled until the Android client is ready.
+]]
+
+local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
+local MANIFEST_URL = REPO_RAW .. "/release/update.json"
+local CLIENT_NAME = "ArzMarket_Neo.lua"
+local MANIFEST_NAME = "update.json"
+local CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+local function log(s)
+    print("[ArzMarket Updater] " .. tostring(s))
+end
+
+local function get_dir()
+    local ok, script = pcall(thisScript)
+    if ok and script and script.path then
+        return script.path:match("^(.*)[/\\][^/\\]+$") or "."
+    end
+    return "."
+end
+
+local function join(a, b)
+    local sep = package.config and package.config:sub(1,1) or "/"
+    if a:sub(-1) == "/" or a:sub(-1) == "\\" then return a .. b end
+    return a .. sep .. b
+end
+
+local function read_all(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+local function write_all(path, data)
+    local f, err = io.open(path, "wb")
+    if not f then return false, err end
+    f:write(data)
+    f:close()
+    return true
+end
+
+local function http_get(url)
+    local ok, requests = pcall(require, "requests")
+    if not ok or not requests or type(requests.get) ~= "function" then
+        return nil, "NeoMloader requests module unavailable"
+    end
+    local good, response = pcall(requests.get, url)
+    if not good or not response then return nil, tostring(response) end
+    local status = response.status_code or response.status
+    if status and tonumber(status) ~= 200 then
+        return nil, "HTTP " .. tostring(status)
+    end
+    local body = response.text or response.content or response.body
+    if type(body) ~= "string" or #body == 0 then
+        return nil, "empty HTTP response"
+    end
+    return body
+end
+
+local function decode_json(raw)
+    local ok, json = pcall(require, "cjson")
+    if not ok or not json or type(json.decode) ~= "function" then
+        return nil, "NeoMloader cjson module unavailable"
+    end
+    local good, value = pcall(json.decode, raw)
+    if not good or type(value) ~= "table" then
+        return nil, "invalid update manifest"
+    end
+    return value
+end
+
+local function install_client(dir, manifest)
+    if type(manifest.client_url) ~= "string" or manifest.client_url:sub(1, 8) ~= "https://" then
+        return false, "manifest client_url must be HTTPS"
+    end
+
+    local body, err = http_get(manifest.client_url)
+    if not body then return false, "client download failed: " .. tostring(err) end
+    if #body < 100 then return false, "downloaded client is unexpectedly small" end
+
+    local target = join(dir, CLIENT_NAME)
+    local temp = target .. ".download"
+    local backup = target .. ".backup"
+    local ok, write_err = write_all(temp, body)
+    if not ok then return false, "cannot write update: " .. tostring(write_err) end
+
+    -- Compile-check before replacing the installed client.
+    local chunk, compile_err = loadfile(temp)
+    if not chunk then
+        os.remove(temp)
+        return false, "downloaded Lua failed syntax check: " .. tostring(compile_err)
+    end
+
+    local previous = read_all(target)
+    if previous then
+        write_all(backup, previous)
+    end
+
+    os.remove(target)
+    local renamed, rename_err = os.rename(temp, target)
+    if not renamed then
+        if previous then write_all(target, previous) end
+        os.remove(temp)
+        return false, "cannot activate update: " .. tostring(rename_err)
+    end
+    return true, target
+end
+
+local function run_client(dir)
+    local path = join(dir, CLIENT_NAME)
+    local chunk, err = loadfile(path)
+    if not chunk then
+        log("Client not installed yet: " .. tostring(err))
+        return
+    end
+    local ok, run_err = pcall(chunk)
+    if not ok then log("Client startup error: " .. tostring(run_err)) end
+end
+
+local function check_update(dir)
+    local raw, err = http_get(MANIFEST_URL)
+    if not raw then
+        log("Update check skipped: " .. tostring(err))
+        return false
+    end
+    local manifest, json_err = decode_json(raw)
+    if not manifest then
+        log("Manifest error: " .. tostring(json_err))
+        return false
+    end
+    if manifest.enabled ~= true then
+        log("Updater online; release is not published yet.")
+        return false
+    end
+    if type(manifest.version) ~= "string" or type(manifest.client_url) ~= "string" then
+        log("Manifest is missing version/client_url.")
+        return false
+    end
+
+    local dir = dir or get_dir()
+    local version_path = join(dir, "ArzMarket_Neo.version")
+    local installed = read_all(version_path)
+    installed = installed and installed:gsub("%s+", "") or ""
+
+    if installed == manifest.version and read_all(join(dir, CLIENT_NAME)) then
+        log("Already up to date: " .. manifest.version)
+        return true
+    end
+
+    log("Downloading version " .. manifest.version .. "...")
+    local ok, result = install_client(dir, manifest)
+    if not ok then
+        log("Update failed: " .. tostring(result))
+        return false
+    end
+    write_all(version_path, manifest.version)
+    log("Installed " .. manifest.version .. ".")
+    return true
+end
+
+function main()
+    wait(1500)
+    local dir = get_dir()
+    check_update(dir)
+    run_client(dir)
+    while true do
+        wait(CHECK_INTERVAL_MS)
+        check_update(dir)
+        -- A running Lua chunk cannot safely be hot-swapped in every NeoMloader build.
+        -- The new client is loaded on the next game/script restart.
+    end
+end
