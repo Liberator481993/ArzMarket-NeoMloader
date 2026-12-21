@@ -112,7 +112,7 @@ local function ensure_client_directory(dir)
 end
 
 local function disable_legacy_clients(dir)
-    local old_names = { "ArzMarket_NeoMloader.lua", "ArzMarket_Neo.lua" }
+    local old_names = { "ArzMarket_NeoMloader.lua", "ArzMarket_Neo.lua", "#ArzMarket[3_57].lua", "ArzMarket_Loader.lua" }
     for _, name in ipairs(old_names) do
         local old_path = join(dir, name)
         if read_all(old_path) then
