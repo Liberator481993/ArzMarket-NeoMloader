@@ -1,0 +1,50 @@
+ARZMARKET NEOMLOADER DIAGNOSTICS
+Client: 0.1.26
+Time: 2026-12-21 21:08:43
+Status: Ожидание авторизации игры
+Ready: false
+Marketplace key configured: true
+Marketplace auth status: Авторизация успешна: Виталий Петров
+Loading: false
+Error: Зайди на сервер Arizona и дождись подключения игрового API.
+Users: 0
+Shops: 0
+Sell offers: 0
+Buy offers: 0
+API HTTP: ожидание токена
+API bytes: 0
+API root: —
+API data path: —
+API records: 0
+Records with LavkaUid: 0
+API sample keys: —
+RakLua module: loaded
+Packet hook installed: true
+Chat commands registered: true
+onReceivePacket callbacks: 205
+onReceivePacket sample IDs: 220/userdata, 207/userdata, 207/userdata, 207/userdata, 207/userdata, 207/userdata, 207/userdata, 203/userdata, 207/userdata, 220/userdata, 220/userdata, 207/userdata
+Arizona packet 220 seen: 46
+Packet 220 read-offset API: true
+Packet 220 last original offset: 0
+Packet 220 last size (bits): 16
+Packet 220 last layout: packet-id + sub-ID
+Packet 220 last sub-ID: 159
+Packet 220 parse errors: 0
+Arizona sub-ID counts: 62=3, 84=22, 108=2, 159=14, 223=5
+Arizona onArizonaDisplay: 0
+Arizona onArizonaLoadJs payloads: 0
+Arizona onArizonaLoadHtml payloads: 0
+RPC hook installed: true
+Outgoing packet hook installed: true
+onSendPacket callbacks: 175
+Outgoing CEF packet 220 seen: 0
+Outgoing CEF sub-ID counts: 159=14, 1=2, 63=1, 66=4
+Outgoing CEF parse errors: 0
+onReceiveRpc callbacks: 258
+Arizona RPC 220 seen: 0
+Arizona RPC 220 sub-ID counts: —
+Arizona RPC 220 parse errors: 0
+Raw packet scans: not reported in this device log (the report predates confirmed deployment of the all-packet raw scanner)
+Raw packet scan bytes: not reported
+Raw packet setToken marker hits: not reported
+Lua: Lua 5.1
