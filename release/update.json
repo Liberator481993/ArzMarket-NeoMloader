@@ -1,12 +1,12 @@
 {
   "enabled": true,
-  "version": "0.1.15",
+  "version": "0.1.16",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
-  "client_size": 40837,
-  "client_sha256": "179c7b3db84aaf78fa928b9e3a959bc7096d1b60bb69a3f58f33e2fb65010da5",
-  "changelog": "Load NeoMloader RakLua bridge before registering incoming packet hooks; add bridge diagnostics and encoded packet parser coverage.",
-  "updater_version": "1.3.1",
+  "client_size": 42278,
+  "client_sha256": "00345baaa3b05b760c99af183016e1cb093c1c278361f7bce0016f7fab2de1f0",
+  "changelog": "Install the Arizona CEF packet hook before SA-MP readiness, retry hook initialization, delay chat commands until the game API is ready, and prevent duplicate client instances.",
+  "updater_version": "1.3.2",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 16792,
-  "updater_sha256": "b8937f4d425b209923155fc699380b3ded137d54c3de99dd501647153f0813df"
+  "updater_size": 17575,
+  "updater_sha256": "b95494b7784c8726852174adc2aa2859ff86185bbdbc40fd07eaf67e6cee2f9b"
 }
