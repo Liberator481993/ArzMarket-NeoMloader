@@ -136,11 +136,15 @@ assert(chunk,"client parse failed: "..tostring(err))
 local client=chunk()
 assert(type(client)=="table" and type(client.tick)=="function","missing tick")
 assert(type(packet_handlers.onReceivePacket)=="function","RakLua packet hook was not installed")
+local ignored_packet = { data = string.char(220,161), offset = 0 }
+packet_handlers.onReceivePacket(220, ignored_packet)
+assert(ignored_packet.offset==0,"non-CEF packet BitStream offset was not restored")
 local captured_payload = '{"token":"SMOKE_CAPTURED_TOKEN","server":42}'
 local packet_data = string.char(220,17,0,0,0,0,#captured_payload % 256,math.floor(#captured_payload / 256),0) .. captured_payload
 local packet_stream = { data = packet_data, offset = 0 }
 packet_handlers.onReceivePacket(220, packet_stream)
 assert(packet_stream.offset==0,"packet BitStream read offset was not restored")
+assert(ignored_packet.offset==0,"ignored packet changed its BitStream offset")
 local captured_auth=io.open(test_dir.."/lib/ArzMarketAuth.json","rb")
 assert(captured_auth,"CEF token event did not persist local auth")
 local captured_text=captured_auth:read("*a"); captured_auth:close()
