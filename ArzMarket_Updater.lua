@@ -22,6 +22,9 @@ end
 
 local function copy_update_log()
     local report = "ARZMARKET UPDATER DIAGNOSTICS\\nUpdater: " .. UPDATER_VERSION .. "\\nLog entries: " .. tostring(#UPDATE_LOG) .. "\\n" .. table.concat(UPDATE_LOG, "\\n")
+    local client_log = read_all(join(get_dir(), "ArzMarket_client.log"))
+    if client_log and client_log ~= "" then report = report .. "\\n\\nCLIENT LOG:\\n" .. client_log
+    else report = report .. "\\n\\nCLIENT LOG: not created" end
     local copied, err = false, "clipboard API unavailable"
     if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
     elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
