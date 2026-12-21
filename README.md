@@ -33,17 +33,17 @@ Purchase / sale execution, premium authentication, and private marketplace accou
 ## Automatic client updates
 
 Keep ArzMarket_Updater.lua in the scripts folder. It checks release/update.json on startup and every 6 hours. The bootstrap can update itself as well as the client, so future loader fixes do not require a manual file replacement. When a new release is published, it:
-1. downloads the client only from this repository's HTTPS raw URL;
+1. downloads the client and (when needed) the updater only from this repository's HTTPS raw URLs;
 2. checks the byte size and SHA-256 checksum from the manifest;
 3. asks LuaJIT to parse the downloaded Lua before installation;
-4. keeps the previous client as ArzMarket_Neo.lua.backup;
-5. replaces ArzMarket_Neo.lua and records its version.
+4. keeps the previous client and updater as .backup files;
+5. installs the client under lib/ArzMarket_Neo.lua so NeoMloader does not autoload it as a second independent script, and records its version.
 
-The new client and any updated bootstrap start on the next updater/game restart. The updater does not hot-swap a currently running Lua script because that is not safe across all NeoMloader builds.
+The bootstrap also self-updates. The new client and any updated bootstrap start on the next updater/game restart. On first run, known old desktop bytecode / prototype files in the script root are renamed with a .disabled suffix. The updater does not hot-swap a currently running Lua script because that is not safe across all NeoMloader builds.
 
 ## Project files
 
-- ArzMarket_Updater.lua — self-updating bootstrap; install once and keep installed.
+- ArzMarket_Updater.lua — self-updating bootstrap; install once and keep installed; client is managed below lib/.
 - release/update.json — release switch, version, URL, byte size and SHA-256.
 - release/ArzMarket_Neo.lua — Android client.
 - data/items.json — original public item-name map, mirrored into a local cache by the client.
