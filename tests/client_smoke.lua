@@ -56,7 +56,12 @@ local new = {
     char = setmetatable({}, {
         __index = function(_, length)
             return function(initial)
-                return ffi.new("char[" .. tostring(length) .. "]", initial or "")
+                local size = tonumber(length)
+                local buffer = ffi.new("char[?]", size)
+                if type(initial) == "string" and #initial > 0 then
+                    ffi.copy(buffer, initial, math.min(#initial, size - 1))
+                end
+                return buffer
             end
         end
     })
