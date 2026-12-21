@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.11"
+local SCRIPT_VERSION = "0.1.12"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -47,6 +47,7 @@ local APP = {
     game_api_token = "",
     game_server_id = "",
     packet_probe_count = 0,
+    rpc_probe_count = 0,
     packet_text_seen = false
 }
 
@@ -263,21 +264,24 @@ end
 local function install_game_token_capture()
     local ok, sampev = pcall(require, "samp.events")
     if not ok or type(sampev) ~= "table" or type(sampev.INTERFACE) ~= "table"
-        or type(sampev.INTERFACE.INCOMING_PACKETS) ~= "table" then
+        or type(sampev.INTERFACE.INCOMING_PACKETS) ~= "table"
+        or type(sampev.INTERFACE.INCOMING_RPCS) ~= "table" then
         log("Перехват игрового API-токена недоступен: samp.events")
         return false
     end
-    sampev.INTERFACE.INCOMING_PACKETS[220] = {
-        "onArzMarketTokenPacket",
-        function(bs)
-            local read_ok, text = pcall(function()
+
+    local function make_cef_reader(source)
+        return function(bs)
+            local read_ok, payload = pcall(function()
                 if not bs or bs == 0 then return "" end
-                -- samp.events.core skips the incoming packet ID (8 bits) before this reader.
+                -- NeoMloader samp.events v4 skips 8 bits for packets before
+                -- this reader; incoming RPC readers start at bit zero.
                 local marker = tonumber(raknetBitStreamReadInt8(bs)) or -1
                 if marker ~= 17 then
-                    APP.packet_probe_count = APP.packet_probe_count + 1
-                    if APP.packet_probe_count <= 3 then
-                        log("packet220 probe: marker=" .. tostring(marker) .. " (not CEF)")
+                    local counter_key = source == "packet220" and "packet_probe_count" or "rpc_probe_count"
+                    APP[counter_key] = (APP[counter_key] or 0) + 1
+                    if APP[counter_key] <= 5 then
+                        log(source .. " probe: marker=" .. tostring(marker) .. " (not CEF)")
                     end
                     return ""
                 end
@@ -285,48 +289,61 @@ local function install_game_token_capture()
                 local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
                 local compressed = tonumber(raknetBitStreamReadInt8(bs)) or 0
                 if length <= 0 or length > 65535 then
-                    log("packet220 probe: CEF marker found, invalid length=" .. tostring(length))
+                    log(source .. " probe: CEF marker found, invalid length=" .. tostring(length))
                     return ""
                 end
-                local payload
+                local text
                 if compressed ~= 0 then
-                    payload = raknetBitStreamDecodeString(bs, length + compressed) or ""
+                    text = raknetBitStreamDecodeString(bs, length + compressed) or ""
                 else
-                    payload = raknetBitStreamReadString(bs, length) or ""
+                    text = raknetBitStreamReadString(bs, length) or ""
                 end
-                local has_event = payload:find("event.api.setToken", 1, true) ~= nil
+                local has_event = text:find("event.api.setToken", 1, true) ~= nil
                 if has_event and not APP.packet_text_seen then
                     APP.packet_text_seen = true
-                    local has_token_key = payload:find('"token"', 1, true) ~= nil
-                    local has_server_key = payload:find('"server"', 1, true) ~= nil
-                    log("packet_text probe: bytes=" .. tostring(#payload) ..
+                    local has_token_key = text:find('"token"', 1, true) ~= nil
+                    local has_server_key = text:find('"server"', 1, true) ~= nil
+                    log(source .. " text probe: bytes=" .. tostring(#text) ..
                         "; compressed=" .. tostring(compressed ~= 0) ..
                         "; setToken_event=true" ..
                         "; token_field=" .. tostring(has_token_key) ..
                         "; server_field=" .. tostring(has_server_key))
-                    local safe_sample = redact_packet_sample(payload)
+                    local safe_sample = redact_packet_sample(text)
                     if safe_sample then
                         log("packet_text safe sample: " .. safe_sample)
                     else
                         log("packet_text safe sample suppressed: token value was not safely recognized")
                     end
                 end
-                return payload
+                return text
             end)
             if not read_ok then
-                log("packet220 probe: reader error (details suppressed)")
-                text = ""
+                log(source .. " probe: reader error (details suppressed)")
+                payload = ""
             end
-            return { type(text) == "string" and text or "" }
+            return { type(payload) == "string" and payload or "" }
         end
+    end
+
+    -- Keep both transports under observation: Arizona's CEF bridge may be
+    -- delivered as a RakNet packet OR as an RPC depending on client build.
+    sampev.INTERFACE.INCOMING_PACKETS[220] = {
+        "onArzMarketTokenPacket",
+        make_cef_reader("packet220")
+    }
+    sampev.INTERFACE.INCOMING_RPCS[220] = {
+        "onArzMarketTokenRpc",
+        make_cef_reader("rpc220")
     }
     sampev.onArzMarketTokenPacket = function(text)
         capture_game_api_token(text)
     end
-    log("Перехват игрового API-токена подключён")
+    sampev.onArzMarketTokenRpc = function(text)
+        capture_game_api_token(text)
+    end
+    log("Перехват игрового API-токена подключён (packet 220 + RPC 220)")
     return true
 end
-
 
 local function load_items()
     local cache_path = join_path(BASE_DIR, "ArzMarket_items.json")
