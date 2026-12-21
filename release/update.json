@@ -7,6 +7,6 @@
   "changelog": "Client 0.1.4: startup diagnostics and runtime registration tracing.",
   "updater_version": "1.2.4",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 14845,
-  "updater_sha256": "34b96f0e11238bd4232f080c10e29051bc9cac5340e083e77bdd1535b37c2a16"
+  "updater_size": 15199,
+  "updater_sha256": "df6ee91533339e33bcd1a63b5760759b75c77bec675ce4df7b51314fde3a51bb"
 }
