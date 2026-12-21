@@ -109,6 +109,8 @@ local mock_imgui = {
     ImVec4 = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end,
     GetIO = function() return { DisplaySize = { x = 740, y = 360 } } end,
     OnFrame = function(condition, draw)
+        assert(type(event_handlers.onReceivePacket) == "function",
+            "packet hook must be installed before UI construction")
         frame_condition = condition
         frame_draw = draw
         return {}
