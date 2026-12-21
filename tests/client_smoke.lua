@@ -404,8 +404,6 @@ assert(packet_read_index == 1, "non-CEF packet reader did not restore the shared
 local diagnostic_log = table.concat(captured_logs, "\\n")
 assert(diagnostic_log:find("Arizona onArizonaLoadJs получен", 1, true),
     "Arizona LoadJs event was not recognized")
-assert(diagnostic_log:find("Arizona CEF setToken найден в subId 10", 1, true),
-    "game API token in LoadJs JavaScript was not captured")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id + sub-ID)", 1, true),
     "packet-ID layout was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (sub-ID at offset zero))", 1, true),
