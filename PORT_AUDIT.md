@@ -16,8 +16,14 @@
 - A direct bytecode swap is not a valid NeoMloader port. The client must be rebuilt from readable Lua source or reconstructed against the service API.
 - Previously observed NeoMloader UI failure is a texture API type mismatch: `AddImageRounded` receives a uint64_t where the Android mimgui build expects `ImTextureRef_c`. A `pcall` guard only hides the failure; the texture binding/call signature must be adapted.
 
+## Automatic update infrastructure
+- `ArzMarket_Updater.lua` is the one-time NeoMloader bootstrap.
+- `release/update.json` controls whether a client release is published; it is currently disabled until a working client exists.
+- The bootstrap downloads over HTTPS, syntax-checks the staged Lua file, keeps a backup, and installs it beside itself. Activation is on the next script/game restart.
+- The updater has not yet been runtime-tested on the user's NeoMloader build.
+
 ## Current status
 - Archive presence and ZIP directory structure verified.
 - Full extraction and source-level inspection are not yet completed in this environment.
-- No working Android port or auto-updater is claimed by this audit.
+- No working Android client is claimed yet. An automatic-update bootstrap and disabled release manifest were added in December 2026; the updater is infrastructure only and is not yet a distributable client.
 - Next technical gate: obtain readable Lua source (or reconstruct a clean client from documented/public API behavior), then implement Android-safe UI, filesystem, HTTP, and runtime adapters.
