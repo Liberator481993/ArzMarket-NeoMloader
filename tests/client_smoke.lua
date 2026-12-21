@@ -205,12 +205,13 @@ raknetBitStreamReadInt32 = function()
     packet_read_index = packet_read_index + 1
     return value
 end
+raknetBitStreamGetNumberOfBitsUsed = function() return #packet_text * 8 end
 raknetBitStreamReadString = function(_, length)
     if length == 0 then
         packet_read_index = packet_read_index + 1
         return ""
     end
-    assert(length == #packet_text, "Arizona CEF text length mismatch")
+    assert(length == #packet_text, "Arizona packet text length mismatch")
     packet_read_index = packet_read_index + 1
     return packet_text
 end
@@ -394,14 +395,31 @@ assert(outgoing_auth_contents:find("SMOKE_OUTGOING_TOKEN", 1, true),
 assert(request_count.market > market_calls_before_late_token,
     "marketplace was not refreshed when the game token arrived after marketplace authentication")
 
--- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
+-- The mobile build may carry the CEF bootstrap in a different packet ID.
+-- The raw-byte scanner must find the marker without relying on packet 220 framing.
+local raw_packet_token = 'event.api.setToken({"token":"SMOKE_RAW_PACKET_TOKEN","server":48})'
+packet_text = raw_packet_token
+packet_read_index = 2
 event_handlers.onReceivePacket(101, packet_bs)
+assert(packet_read_index == 2, "raw packet scanner did not restore the shared BitStream offset")
+client.tick()
+local raw_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(raw_auth_file, "raw packet token was not persisted")
+local raw_auth_contents = raw_auth_file:read("*a")
+raw_auth_file:close()
+assert(raw_auth_contents:find("SMOKE_RAW_PACKET_TOKEN", 1, true),
+    "raw packet scanner failed to capture token from non-220 packet")
 packet_values = { 220, 84 }
 packet_read_index = 1
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "non-CEF packet reader did not restore the shared BitStream offset")
 
 local diagnostic_log = table.concat(captured_logs, "\\n")
+assert(diagnostic_log:find("raw packet scan found CEF setToken marker", 1, true)
+    or diagnostic_log:find("Raw packet scan found CEF setToken marker", 1, true),
+    "raw packet marker scanner was not exercised")
+assert(not diagnostic_log:find("SMOKE_RAW_PACKET_TOKEN", 1, true),
+    "raw packet game API token leaked into diagnostics")
 assert(diagnostic_log:find("Arizona onArizonaLoadJs получен", 1, true),
     "Arizona LoadJs event was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id + sub-ID)", 1, true),
