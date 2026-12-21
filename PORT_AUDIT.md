@@ -18,7 +18,7 @@
 
 ## First NeoMloader beta
 
-- Release: `0.1.2` (`release/update.json`).
+- Release now published: `0.1.8` (`release/update.json`).
 - Client: `release/ArzMarket_Neo.lua`.
 - Currently implemented: read-only live marketplace feed, Sale and Buy offer lists, item-name mapping, search, server filter, price sorting, lavka directory, logs and manual refresh.
 - Feed endpoint: `https://api.arz.market/api/getSelectedMarketplace/-1`.
@@ -41,3 +41,19 @@
 - First in-game runtime validation remains outstanding.
 - The original 3.57 binary is not directly portable. Further parity requires source-level recovery or careful reconstruction of each feature; transaction and auth behavior must not be guessed.
 
+
+
+## 0.1.8 response diagnostics
+
+- Added HTTP status and response byte count to the client diagnostic report.
+- Added root JSON key/type summary, normalized feed path/mode, record count, and first-record key summary.
+- Added recursive normalization for common wrappers (`data`, `users`, `marketplace`, `result`, `records`, `items`, `list`, `payload`, `response`) and object-map feeds.
+- Detects a literal empty top-level or common wrapped array and reports an empty upstream feed instead of silently labelling it as a parser failure.
+- Updated the smoke test fixture to a nested `data` response and made the test call the client-returned `tick()` callback. This is intended to exercise the same scheduling path used by the updater.
+- This release has been published to `main`, but a GitHub Actions run and an on-device NeoMloader test have not been confirmed in this audit. Do not treat syntax/mock validation as complete until the workflow run is green.
+
+## Outstanding parity blockers
+
+- The original main client is compiled LuaJIT bytecode. Full original UI/behavior parity requires source recovery/decompilation followed by manual Android-specific adaptation and verification.
+- The current client remains a clean-room read-only browser. Original login, premium/auth, buy/sell transaction flow, and the original GUI are not restored.
+- If the live endpoint returns zero records, code-side parser changes cannot create real listings; the server's actual response must be inspected first.
