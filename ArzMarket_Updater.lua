@@ -28,6 +28,11 @@ local function copy_update_log()
 end
 
 local function register_log_command()
+    local tries = 0
+    while type(sampRegisterChatCommand) ~= "function" and tries < 40 do
+        wait(500)
+        tries = tries + 1
+    end
     if type(sampRegisterChatCommand) == "function" then
         pcall(sampRegisterChatCommand, "arzlogcopy", copy_update_log)
         log("Команда /arzlogcopy зарегистрирована (лог загрузчика).")
