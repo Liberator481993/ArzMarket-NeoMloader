@@ -145,7 +145,10 @@ local mock_imgui = {
     InputInt = function() return false end
 }
 
-package.preload["mimgui"] = function() return mock_imgui end
+package.preload["mimgui"] = function()
+    assert(raklua_load_count == 1, "RakLua must load before the UI library")
+    return mock_imgui
+end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
 local raklua_load_count = 0
