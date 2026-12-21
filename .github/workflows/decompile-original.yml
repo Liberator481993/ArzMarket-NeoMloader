@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           test -f "cache (2).zip"
           unzip -t "cache (2).zip" | tail -n 2
-          ENTRY="$(unzip -Z1 "cache (2).zip" | grep -E '(^|/)#ArzMarket\\[3_57\\]\\.lua$' | head -n 1)"
+          ENTRY="$(unzip -Z1 "cache (2).zip" | grep -F '#ArzMarket[3_57].lua' | head -n 1)"
           if [ -z "$ENTRY" ]; then
             echo "Original #ArzMarket[3_57].lua not found in archive"
             unzip -Z1 "cache (2).zip" | grep -i 'ArzMarket' | head -n 50
@@ -51,7 +51,7 @@ jobs:
           echo "Archive entry: $ENTRY"
           unzip -p "cache (2).zip" "$ENTRY" > output/ArzMarket_original.luac
           test "$(wc -c < output/ArzMarket_original.luac)" -gt 1000
-          xxd -l 8 output/ArzMarket_original.luac
+          od -An -tx1 -N8 output/ArzMarket_original.luac
           file output/ArzMarket_original.luac
 
       - name: Decompile LuaJIT bytecode
