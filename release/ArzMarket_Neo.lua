@@ -1021,7 +1021,7 @@ local function draw_auth_diagnostics()
     imgui.TextUnformatted("Декодер CEF: " .. d.decode_status)
     imgui.TextUnformatted("Перехват событий: " .. d.hook_status)
     imgui.TextUnformatted("Последняя проверка: " .. d.checked_at)
-    if d.error ~= "—" then imgui.TextWrapped("Примечание: " .. d.error) end
+    if d.error ~= "—" then imgui.TextUnformatted("Примечание: " .. d.error) end
     imgui.Separator()
     if imgui.Button("Проверить интерфейсы") then check_cef_interfaces() end
     imgui.TextUnformatted("Важно: наличие desktop-модуля само по себе не означает совместимость с NeoMloader.")
