@@ -10,7 +10,7 @@ Install **only** `ArzMarket_Updater.lua` into:
 
 [Download ArzMarket_Updater.lua](https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua)
 
-[Download installer ZIP 0.1.11](https://raw.githubusercontent.com/Liberator481993/-ArzMarket-Builds/main/releases/ArzMarket-0.1.11-NeoMloader.zip)
+[Download installer ZIP 0.1.11 (bootstrap package; updater fetches current client)](https://raw.githubusercontent.com/Liberator481993/-ArzMarket-Builds/main/releases/ArzMarket-0.1.11-NeoMloader.zip)
 
 Keep the updater in that folder. It downloads the current client and item map automatically from this repository's release manifest.
 
@@ -25,7 +25,7 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.11
+## Current release: 0.1.14
 
 The client now follows the original 3.57 marketplace data path more closely:
 
