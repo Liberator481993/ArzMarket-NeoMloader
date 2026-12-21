@@ -1,12 +1,12 @@
 --[[
   Arizona Market / NeoMloader automatic updater
-  Updater version: 1.2.4
+  Updater version: 1.2.6
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
   It checks update.json on GitHub and validates both the client and this bootstrap.
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
-local UPDATER_VERSION = "1.2.5"
+local UPDATER_VERSION = "1.2.6"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -315,6 +315,20 @@ local function install_updater(dir, manifest)
     return true
 end
 
+local function announce_update(version)
+    local message = "{A970FF}[ArzMarket]{FFFFFF} Обновление скачано и установлено: v" .. tostring(version)
+    if type(sampAddChatMessage) == "function" then
+        local ok = pcall(sampAddChatMessage, message, -1)
+        if ok then
+            log("Update success message sent to game chat: " .. tostring(version))
+        else
+            log("Update installed; chat notification failed (sampAddChatMessage error).")
+        end
+    else
+        log("Update installed; chat notification unavailable (sampAddChatMessage missing).")
+    end
+end
+
 local function check_update(dir)
     local raw, err = http_get(MANIFEST_URL)
     if not raw then
@@ -365,6 +379,7 @@ local function check_update(dir)
     end
     write_all(version_path, manifest.version)
     log("Installed " .. manifest.version .. ".")
+    announce_update(manifest.version)
     return true
 end
 
