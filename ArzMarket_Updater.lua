@@ -221,18 +221,25 @@ end
 
 local function run_client(dir)
     local path = join(dir, CLIENT_NAME)
+    log("Client launch check: " .. path)
+    local data = read_all(path)
+    if not data then
+        log("CLIENT MISSING: " .. path)
+        return
+    end
+    log("Client file found; bytes=" .. tostring(#data))
     local chunk, err = loadfile(path)
     if not chunk then
-        log("Client not installed yet: " .. tostring(err))
+        log("CLIENT COMPILE ERROR: " .. tostring(err))
         return
     end
     -- Release clients start their own lua_thread from the top-level chunk.
-    -- Do not call a global main(): that would collide with this updater's main loop.
     local ok, run_err = pcall(chunk)
     if not ok then
-        log("Client load error: " .. tostring(run_err))
+        log("CLIENT START ERROR: " .. tostring(run_err))
         return
     end
+    log("Client entrypoint executed; waiting for /crr registration.")
 end
 
 local function install_updater(dir, manifest)
