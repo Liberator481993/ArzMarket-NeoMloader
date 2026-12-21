@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.0"
+local SCRIPT_VERSION = "0.1.1"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -541,16 +541,18 @@ local function start_runtime()
             return
         end
 
-        sampRegisterChatCommand("crr", function()
+        local function toggle_menu()
             APP.open[0] = not APP.open[0]
             if APP.open[0] and not APP.ready then refresh_marketplace() end
-        end)
+        end
+        sampRegisterChatCommand("crr", toggle_menu)
+        sampRegisterChatCommand("arzmarket", toggle_menu)
 
         sampRegisterChatCommand("arzrefresh", function()
             refresh_marketplace()
         end)
 
-        log("Клиент " .. SCRIPT_VERSION .. " запущен. Команды: /crr, /arzrefresh")
+        log("Клиент " .. SCRIPT_VERSION .. " запущен. Команды: /crr, /arzmarket, /arzrefresh")
         refresh_marketplace()
 
         while true do
