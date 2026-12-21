@@ -209,10 +209,11 @@ local function capture_game_api_token(text)
     if token == APP.game_api_token and server == APP.game_server_id then return end
     APP.game_api_token = token
     APP.game_server_id = server
-    APP.auth_ready = save_game_auth(token, server)
-    log(APP.auth_ready and
-        ("Игровой API-токен получен для сервера " .. server) or
-        "Игровой API-токен получен, но локальное сохранение не удалось")
+    local saved = save_game_auth(token, server)
+    APP.auth_ready = true
+    log(saved and
+        ("Игровой API-токен получен и сохранён локально для сервера " .. server) or
+        ("Игровой API-токен получен для сервера " .. server .. ", но локальное сохранение не удалось"))
     if not APP.loading then
         APP.loading = true
         APP.error = ""
