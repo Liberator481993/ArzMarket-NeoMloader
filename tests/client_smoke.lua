@@ -28,16 +28,26 @@ local item_map = {
 }
 
 local mock_json = {
+    encode = function(value)
+        if value.token then
+            return '{"token":"' .. tostring(value.token) .. '","server":"' .. tostring(value.server) .. '"}'
+        end
+        return '{"authKey":"' .. tostring(value.authKey) ..
+            '","authToken":"' .. tostring(value.authToken) ..
+            '","scriptVersion":"' .. tostring(value.scriptVersion) ..
+            '","serverId":"' .. tostring(value.serverId) ..
+            '","authClient":"' .. tostring(value.authClient) .. '"}'
+    end,
     decode = function(raw)
         if raw == "MOCK_ITEMS" then return item_map end
-        if raw == "MOCK_MARKET" then return { data = feed } end
-        if raw == "MOCK_MARKET_OBJECT" then return { result = { seller = feed[1] } } end
-        if raw == '{"data":[]}' then return { data = {} } end
+        if raw == "MOCK_MARKET" then return { list = feed, queue = 0 } end
+        if raw == "MOCK_MARKET_OBJECT" then return { list = { seller = feed[1] }, queue = 0 } end
+        if raw == '{"list":[]}' then return { list = {}, queue = 0 } end
         error("unexpected mock JSON payload: " .. tostring(raw))
     end
 }
 
-local request_count = { items = 0, market = 0 }
+local request_count = { items = 0, market = 0, last_url = "", last_body = "", last_headers = nil }
 local market_payload = "MOCK_MARKET"
 local mock_requests = {
     https_socket = {},
@@ -46,8 +56,11 @@ local mock_requests = {
             request_count.items = request_count.items + 1
             return { status_code = 200, text = "MOCK_ITEMS" }
         end
-        if url == "https://api.arz.market/api/getSelectedMarketplace/-1" then
+        if url:find("https://api.arz.market/api/getMarketplace/", 1, true) == 1 then
             request_count.market = request_count.market + 1
+            request_count.last_url = url
+            request_count.last_body = args and args.data or ""
+            request_count.last_headers = args and args.headers or nil
             return { status_code = 200, text = market_payload }
         end
         error("unexpected HTTP URL: " .. tostring(url))
@@ -105,9 +118,29 @@ local mock_imgui = {
     InputInt = function() return false end
 }
 
+local mock_sampev = { INTERFACE = { INCOMING_PACKETS = {} } }
+package.preload["samp.events"] = function() return mock_sampev end
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
+
+local packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_GAME_TOKEN","server":42}`)'
+local packet_reads = { 17, #packet_text, 0 }
+local packet_read_index = 0
+raknetBitStreamReadInt8 = function()
+    packet_read_index = packet_read_index + 1
+    return packet_reads[packet_read_index]
+end
+raknetBitStreamReadInt16 = function()
+    packet_read_index = packet_read_index + 1
+    return packet_reads[packet_read_index]
+end
+raknetBitStreamIgnoreBits = function() end
+raknetBitStreamReadString = function(_, length)
+    assert(length == #packet_text, "CEF packet length mismatch")
+    return packet_text
+end
+raknetBitStreamDecodeString = function() error("compressed branch not expected in smoke test") end
 
 thisScript = function()
     return { path = test_dir .. "/lib/ArzMarket_Neo.lua", filename = "ArzMarket_Neo.lua" }
@@ -147,7 +180,26 @@ assert(type(frame_condition) == "function" and type(frame_draw) == "function", "
 
 commands.crr()
 assert(frame_condition() == true, "menu did not open")
+
+-- Simulate packet 220 / event.api.setToken via NeoMloader's samp.events reader.
+local packet_entry = mock_sampev.INTERFACE.INCOMING_PACKETS[220]
+assert(type(packet_entry) == "table" and type(packet_entry[2]) == "function",
+    "CEF token packet 220 handler was not registered")
+local packet_args = packet_entry[2]({})
+assert(type(packet_args) == "table" and type(packet_args[1]) == "string",
+    "CEF token packet reader failed")
+mock_sampev.onArzMarketTokenPacket(packet_args[1])
 client.tick()
+
+assert(request_count.last_url == "https://api.arz.market/api/getMarketplace/-1",
+    "client did not call the original marketplace endpoint")
+assert(request_count.last_body:find('"authToken":"SMOKE_GAME_TOKEN"', 1, true),
+    "game API token was not sent in original GET body")
+assert(request_count.last_body:find('"serverId":"42"', 1, true),
+    "game server ID was not sent in original GET body")
+assert(request_count.last_headers["Content-Type"] == "application/json",
+    "original API JSON content type is missing")
+
 click_target = "Продажа"
 drawn_text = {}
 frame_draw()
@@ -186,7 +238,7 @@ assert(object_map_text:find("Найдено лавок: 1", 1, true), "object-ma
 assert(object_map_text:find("SmokeTester", 1, true), "object-map lavka owner was not rendered")
 
 -- A wrapped empty array is a valid empty feed, not an unknown schema.
-market_payload = '{"data":[]}'
+market_payload = '{"list":[]}'
 commands.arzrefresh()
 client.tick()
 click_target = "Главная"
