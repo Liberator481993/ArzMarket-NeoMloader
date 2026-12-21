@@ -99,6 +99,9 @@ local function write_file(path, value)
 end
 
 local function http_get(url, timeout)
+    if url:sub(1, 8) == "https://" and not requests.https_socket then
+        error("HTTPS transport unavailable; refusing insecure HTTP downgrade")
+    end
     local response = requests.get(url, {
         timeout = timeout or 25,
         headers = { ["Accept"] = "application/json" }
