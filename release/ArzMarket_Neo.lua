@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.20"
+local SCRIPT_VERSION = "0.1.21"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -521,6 +521,10 @@ local function install_game_token_capture()
             end
         else
             APP.packet_220_last_offset = "offset API unavailable; current cursor used"
+            if not APP.packet_220_offset_warning then
+                APP.packet_220_offset_warning = true
+                log("BitStream cursor API unavailable; packet 220 parser cannot rewind safely")
+            end
         end
 
         local used_bits = "—"
