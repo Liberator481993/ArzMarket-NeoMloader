@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.28"
+local SCRIPT_VERSION = "0.1.29"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -58,7 +58,8 @@ local APP = {
     game_api_token = "",
     game_server_id = "",
     waiting_reason = nil,
-    commands_registered = false
+    commands_registered = false,
+    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не используется", checked_at = "—", error = "—" }
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -97,6 +98,11 @@ local function build_diagnostic_report()
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
         "Game API token configured: " .. tostring(APP.auth_ready),
         "Game server ID: " .. (APP.auth_ready and tostring(APP.game_server_id) or "—"),
+        "CEF module: " .. tostring(APP.cef_diag.module_status),
+        "CEF decoder: " .. tostring(APP.cef_diag.decode_status),
+        "CEF hook: " .. tostring(APP.cef_diag.hook_status),
+        "CEF check time: " .. tostring(APP.cef_diag.checked_at),
+        "CEF diagnostic note: " .. tostring(APP.cef_diag.error),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -976,6 +982,53 @@ local function draw_account()
     end
 end
 
+local function check_cef_interfaces()
+    local d = APP.cef_diag
+    d.checked = true
+    d.checked_at = os.date("%Y-%m-%d %H:%M:%S")
+    d.module_status = "Недоступен"
+    d.decode_status = "—"
+    d.hook_status = "Не установлен"
+    d.error = "Модуль arizona-events не подтверждён для Android NeoMloader"
+
+    local ok, module = pcall(require, "arizona-events")
+    if not ok then
+        d.module_status = "Не загружен"
+        d.error = "require(arizona-events): " .. tostring(module)
+    elseif type(module) ~= "table" then
+        d.module_status = "Найден, но неизвестный формат"
+        d.error = "Модуль вернул значение типа " .. type(module)
+    else
+        d.module_status = "Загружен (совместимость Android не подтверждена)"
+        d.decode_status = type(module.decode) == "function" and "Функция decode есть" or "Функции decode нет"
+        if type(module.decode) == "function" then
+            d.error = "Обнаружен только интерфейс модуля. Android callback API не подтверждён; события не перехватываются."
+        else
+            d.error = "У модуля отсутствует decode; CEF-события не перехватываются."
+        end
+    end
+
+    log("CEF diagnostics: module=" .. d.module_status .. "; decoder=" .. d.decode_status ..
+        "; hook not installed; token payloads are never inspected")
+end
+
+local function draw_auth_diagnostics()
+    local d = APP.cef_diag
+    imgui.TextUnformatted("ДИАГНОСТИКА ИГРОВОЙ АВТОРИЗАЦИИ")
+    imgui.Separator()
+    imgui.TextUnformatted("Проверка безопасная: значения токенов, пакеты и содержимое событий не читаются.")
+    imgui.TextUnformatted("Модуль arizona-events: " .. d.module_status)
+    imgui.TextUnformatted("Декодер CEF: " .. d.decode_status)
+    imgui.TextUnformatted("Перехват событий: " .. d.hook_status)
+    imgui.TextUnformatted("Последняя проверка: " .. d.checked_at)
+    if d.error ~= "—" then imgui.TextUnformatted("Примечание: " .. d.error) end
+    imgui.Separator()
+    if imgui.Button("Проверить интерфейсы") then check_cef_interfaces() end
+    imgui.TextUnformatted("Важно: наличие desktop-модуля само по себе не означает совместимость с NeoMloader.")
+    imgui.TextUnformatted("Событие event.api.setToken пока не подтверждено на Android; токен автоматически не извлекается.")
+    imgui.TextUnformatted("Подробности проверки сохраняются в LogArz.txt.")
+end
+
 local function draw_settings()
     imgui.TextUnformatted("Фильтр сервера (−1 = все сервера, номер = выбранный сервер)")
     imgui.InputInt("ID сервера", APP.server)
@@ -1062,6 +1115,7 @@ local function draw_menu()
         nav_button("Продажа", "sell")
         nav_button("Скупка", "buy")
         nav_button("Аккаунт", "account")
+        nav_button("Диагностика", "authdiag")
         nav_button("Настройки", "settings")
         nav_button("Логи", "logs")
         imgui.Separator()
@@ -1077,6 +1131,7 @@ local function draw_menu()
             buy = "СКУПКА",
             shops = "МАРКЕТ-ПЛЕЙС",
             account = "АВТОРИЗАЦИЯ",
+            authdiag = "ДИАГНОСТИКА АВТОРИЗАЦИИ",
             settings = "НАСТРОЙКИ",
             logs = "СИСТЕМНЫЙ ЛОГ"
         })[APP.section] or "ARZMARKET"
@@ -1097,6 +1152,8 @@ local function draw_menu()
             draw_shops()
         elseif APP.section == "account" then
             draw_account()
+        elseif APP.section == "authdiag" then
+            draw_auth_diagnostics()
         elseif APP.section == "settings" then
             draw_settings()
         elseif APP.section == "logs" then
