@@ -21,17 +21,39 @@ local function log(s)
 end
 
 local function copy_update_log()
-    local report = "ARZMARKET UPDATER DIAGNOSTICS\\nUpdater: " .. UPDATER_VERSION .. "\\nLog entries: " .. tostring(#UPDATE_LOG) .. "\\n" .. table.concat(UPDATE_LOG, "\\n")
+    -- Avoid native clipboard calls: on some Android NeoMloader builds they can freeze/crash the game.
+    local client_path = "/sdcard/Android/media/com.arizona21.game.web/neomloader/ArzMarket_client.log"
+    local client_file = io.open(client_path, "rb")
     local client_log = nil
-    local client_file = io.open("/sdcard/Android/media/com.arizona21.game.web/neomloader/ArzMarket_client.log", "rb")
-    if client_file then client_log = client_file:read("*a"); client_file:close() end
-    if client_log and client_log ~= "" then report = report .. "\\n\\nCLIENT LOG:\\n" .. client_log
-    else report = report .. "\\n\\nCLIENT LOG: not created" end
-    local copied, err = false, "clipboard API unavailable"
-    if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
-    elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
-    if copied then log("Лог загрузчика скопирован. Отправь его сюда.")
-    else log("Не удалось скопировать лог: " .. tostring(err)) end
+    if client_file then
+        client_log = client_file:read("*a")
+        client_file:close()
+    end
+
+    local function chat(message)
+        if type(sampAddChatMessage) == "function" then
+            pcall(sampAddChatMessage, "{A970FF}[ArzMarket]{FFFFFF} " .. tostring(message), -1)
+        else
+            print("[ArzMarket Diagnostics] " .. tostring(message))
+        end
+    end
+
+    chat("Диагностика без буфера обмена (защита от вылета).")
+    chat("Updater " .. UPDATER_VERSION .. "; записей: " .. tostring(#UPDATE_LOG))
+    local first = math.max(1, #UPDATE_LOG - 7)
+    for i = first, #UPDATE_LOG do
+        chat(UPDATE_LOG[i])
+    end
+
+    if client_log and client_log ~= "" then
+        chat("CLIENT LOG (последние 12 строк):")
+        local lines = {}
+        for line in client_log:gmatch("[^\\r\\n]+") do lines[#lines + 1] = line end
+        local from = math.max(1, #lines - 11)
+        for i = from, #lines do chat(lines[i]) end
+    else
+        chat("CLIENT LOG пока не создан.")
+    end
 end
 
 local function register_log_command()
