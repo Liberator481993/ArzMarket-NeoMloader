@@ -10,8 +10,28 @@ local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
 local CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
+local UPDATE_LOG = {}
 local function log(s)
+    local line = os.date("%Y-%m-%d %H:%M:%S") .. " [Updater] " .. tostring(s)
+    UPDATE_LOG[#UPDATE_LOG + 1] = line
+    if #UPDATE_LOG > 100 then table.remove(UPDATE_LOG, 1) end
     print("[ArzMarket Updater] " .. tostring(s))
+end
+
+local function copy_update_log()
+    local report = "ARZMARKET UPDATER DIAGNOSTICS\\n" .. table.concat(UPDATE_LOG, "\\n")
+    local copied, err = false, "clipboard API unavailable"
+    if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
+    elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
+    if copied then log("Лог загрузчика скопирован. Отправь его сюда.")
+    else log("Не удалось скопировать лог: " .. tostring(err)) end
+end
+
+local function register_log_command()
+    if type(sampRegisterChatCommand) == "function" then
+        pcall(sampRegisterChatCommand, "arzlogcopy", copy_update_log)
+        log("Команда /arzlogcopy зарегистрирована (лог загрузчика).")
+    else log("sampRegisterChatCommand недоступен: команда копирования не зарегистрирована.") end
 end
 
 local function get_dir()
@@ -332,6 +352,7 @@ end
 
 function main()
     wait(1500)
+    register_log_command()
     local dir = get_dir()
     disable_legacy_clients(dir)
     check_update(dir)
