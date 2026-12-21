@@ -54,3 +54,5 @@ B) правильный Android capture implementation или доказател
 C) patch/diff, unit tests, manifest SHA/size, CI;
 D) один простой тест пользователю с конкретным ожидаемым результатом.
 Работай от приложенного snapshot и оригинального архива, а не только по этому тексту.
+
+<!-- Bundle packaging trigger; prompt content unchanged. -->
