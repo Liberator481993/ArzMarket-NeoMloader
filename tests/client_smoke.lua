@@ -125,6 +125,11 @@ local mock_imgui = {
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
+local raklua_load_count = 0
+package.preload["RakLua"] = function()
+    raklua_load_count = raklua_load_count + 1
+    return { mock = true }
+end
 
 local original_print = print
 local captured_logs = {}
@@ -205,6 +210,7 @@ local chunk, load_err = loadfile("release/ArzMarket_Neo.lua")
 assert(chunk, "client Lua failed to parse: " .. tostring(load_err))
 local client = chunk()
 assert(type(client) == "table" and type(client.tick) == "function", "client tick entrypoint missing")
+assert(raklua_load_count == 1, "client did not initialize the NeoMloader RakLua bridge")
 
 assert(type(commands.crr) == "function", "/crr was not registered")
 assert(type(commands.arzmarket) == "function", "/arzmarket alias was not registered")
