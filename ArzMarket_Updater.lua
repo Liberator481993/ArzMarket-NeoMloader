@@ -1,8 +1,8 @@
 --[[
   Arizona Market / NeoMloader automatic updater
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
-  It checks update.json on GitHub and installs a validated Lua client beside itself.
-  Current manifest is intentionally disabled until the Android client is ready.
+  It checks update.json on GitHub and validates both the client and this bootstrap.
+  Assets are downloaded from this repository only and verified before replacement.
 ]]
 
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
@@ -152,6 +152,73 @@ local function run_client(dir)
     end
 end
 
+local function install_updater(dir, manifest)
+    if type(manifest.updater_url) ~= "string" then
+        return true
+    end
+
+    local allowed_prefix = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/"
+    if manifest.updater_url:sub(1, #allowed_prefix) ~= allowed_prefix then
+        return false, "updater_url is outside the trusted GitHub release repository"
+    end
+    if type(manifest.updater_sha256) ~= "string" or #manifest.updater_sha256 ~= 64
+        or not manifest.updater_sha256:match("^%x+$") then
+        return false, "manifest has no valid updater SHA-256 checksum"
+    end
+
+    local target = join(dir, "ArzMarket_Updater.lua")
+    local current_chunk = loadfile(target)
+    local current_hash_ok, current_hash = pcall(function()
+        local sha = require("sha256")
+        return sha.file(target)
+    end)
+    if current_chunk and current_hash_ok and type(current_hash) == "string"
+        and string.lower(current_hash) == string.lower(manifest.updater_sha256) then
+        return true
+    end
+
+    local body, err = http_get(manifest.updater_url)
+    if not body then return false, "updater download failed: " .. tostring(err) end
+    if tonumber(manifest.updater_size) and #body ~= tonumber(manifest.updater_size) then
+        return false, "updater download size mismatch"
+    end
+
+    local hash_ok, actual_hash = pcall(function()
+        local sha = require("sha256")
+        return sha.hex(body)
+    end)
+    if not hash_ok or type(actual_hash) ~= "string" then
+        return false, "updater SHA-256 library unavailable: " .. tostring(actual_hash)
+    end
+    if string.lower(actual_hash) ~= string.lower(manifest.updater_sha256) then
+        return false, "updater SHA-256 mismatch"
+    end
+
+    local temp = target .. ".download"
+    local backup = target .. ".backup"
+    local write_ok, write_err = write_all(temp, body)
+    if not write_ok then return false, "cannot stage updater: " .. tostring(write_err) end
+
+    local chunk, compile_err = loadfile(temp)
+    if not chunk then
+        os.remove(temp)
+        return false, "downloaded updater failed Lua syntax check: " .. tostring(compile_err)
+    end
+
+    local previous = read_all(target)
+    if previous then write_all(backup, previous) end
+    os.remove(target)
+    local renamed, rename_err = os.rename(temp, target)
+    if not renamed then
+        if previous then write_all(target, previous) end
+        os.remove(temp)
+        return false, "cannot activate updater: " .. tostring(rename_err)
+    end
+
+    log("Updater replacement staged; new bootstrap starts after game/script restart.")
+    return true
+end
+
 local function check_update(dir)
     local raw, err = http_get(MANIFEST_URL)
     if not raw then
@@ -173,6 +240,10 @@ local function check_update(dir)
     end
 
     local dir = dir or get_dir()
+    local updater_ok, updater_err = install_updater(dir, manifest)
+    if not updater_ok then
+        log("Updater self-update skipped: " .. tostring(updater_err))
+    end
     local version_path = join(dir, "ArzMarket_Neo.version")
     local installed = read_all(version_path)
     installed = installed and installed:gsub("%s+", "") or ""
