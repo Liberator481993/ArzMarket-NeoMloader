@@ -1,10 +1,10 @@
 {
   "enabled": true,
-  "version": "0.1.23",
+  "version": "0.1.24",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 65352,
   "client_sha256": "4b21c2a4463150b2f8ed7aa397c98bc78ca25cda488aef8b971390e8ae54401a",
-  "changelog": "Add a non-blocking outgoing packet observer for Arizona CEF replies (packet 220/sub-ID 18), alongside incoming packet 220 and RPC 220 capture. Diagnostics track outgoing sub-IDs and parser errors; token data remains redacted.",
+  "changelog": "Fix late game-token capture: the Marketplace refresh function is now correctly forward-declared in Lua scope, so a setToken event arriving after Marketplace key verification immediately refreshes the feed. Keep incoming packet, RPC and outgoing CEF observers.",
   "updater_version": "1.3.3",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
   "updater_size": 17949,
