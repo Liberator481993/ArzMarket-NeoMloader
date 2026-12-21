@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.17"
+local SCRIPT_VERSION = "0.1.18"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -372,7 +372,38 @@ local function verify_marketplace_key()
     return true
 end
 
+local function open_cef_url(url)
+    local allowed = url == "https://t.me/ArzMarketManager_bot?start=start"
+        or url == "https://vk.com/im/convo/-237814015"
+    if not allowed then return false end
+    local required = {
+        raknetNewBitStream, raknetBitStreamWriteInt8, raknetBitStreamWriteInt32,
+        raknetBitStreamWriteInt16, raknetBitStreamWriteString,
+        raknetEmulPacketReceiveBitStream, raknetDeleteBitStream
+    }
+    for _, fn in ipairs(required) do
+        if type(fn) ~= "function" then return false end
+    end
+    local js = "window.cef.Open('" .. url .. "', 1);"
+    local bs
+    local ok = pcall(function()
+        bs = raknetNewBitStream()
+        raknetBitStreamWriteInt8(bs, 17)
+        raknetBitStreamWriteInt32(bs, 0)
+        raknetBitStreamWriteInt16(bs, #js)
+        raknetBitStreamWriteInt8(bs, 0)
+        raknetBitStreamWriteString(bs, js)
+        raknetEmulPacketReceiveBitStream(220, bs)
+    end)
+    if bs then pcall(raknetDeleteBitStream, bs) end
+    return ok
+end
+
 local function open_auth_link(url, label)
+    if open_cef_url(url) then
+        log("Открыта официальная ссылка авторизации: " .. tostring(label))
+        return
+    end
     if type(openUrl) == "function" then
         local opened = pcall(openUrl, url)
         if opened then return end
