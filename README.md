@@ -25,14 +25,16 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.19 (updater 1.3.3)
+## Current release: 0.1.21 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
 
 - Reconstructs the original Telegram/VK marketplace authorization screen: open the official bot/contact through Arizona CEF, obtain the access key with `/start`, enter it in **Аккаунт**, and validate it through `POST /api/checkKey/<key>`.
 - Stores the marketplace key and returned temporary user-agent key locally in `ArzMarketPremium.json`; the key is never written to `LogArz.txt`.
 - Starts the installed client before network update checks and before waiting for SA-MP readiness, because Arizona can emit `event.api.setToken` only once during initial CEF startup.
-- Loads NeoMloader's `RakLua` bridge and reads Arizona packet 220 / sub-ID 17 using the original byte layout recovered from ArzMarket 3.57.
+- Loads NeoMloader's `RakLua` bridge, rewinds the shared packet-220 BitStream to bit zero, parses it, and restores the original cursor so other callbacks are not disturbed.
+- Accepts both packet callback layouts: full packet (`220` followed by Arizona sub-ID) and body-only (sub-ID at offset zero); records safe sub-ID counts, packet size, cursor API availability and offsets without logging token contents.
+- Does not queue or repeat Marketplace HTTP requests until both the game API token and the Marketplace key are ready.
 - Saves the game API token and server ID locally in `ArzMarketAuth.json`.
 - Sends the original GET request to `https://api.arz.market/api/getMarketplace/<server>` with `authClient` set to the validated marketplace key.
 - Reads offers from the original response's `list` field and keeps the original `{list, queue}` response structure.
@@ -62,9 +64,12 @@ The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updat
 
 ## Validation
 
-GitHub Actions run [50807830472](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50807830472) passed:
+GitHub Actions run [50811060645](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50811060645) passed:
 - LuaJIT parsing for the updater and client;
 - assertion that the packet hook is installed before menu construction;
+- mocked packet-220 token capture with a deliberately non-zero BitStream cursor and exact cursor restoration;
+- both full-packet and body-only Arizona packet layouts;
+- no Marketplace retries while either credential is missing;
 - mocked packet-220 token capture and local auth save;
 - mocked Telegram/VK CEF links and `/api/checkKey/` key validation;
 - assertion that the client calls the original `getMarketplace/-1` endpoint with the captured game token, server ID and validated marketplace key;
