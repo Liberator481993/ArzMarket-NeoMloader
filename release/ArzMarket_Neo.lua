@@ -124,23 +124,31 @@ end
 
 local function load_items()
     local cache_path = join_path(BASE_DIR, "ArzMarket_items.json")
+    local stamp_path = join_path(BASE_DIR, "ArzMarket_items.time")
     local raw = read_file(cache_path)
+    local cached_ok = false
 
     if raw then
         local ok, data = pcall(json.decode, raw)
         if ok and type(data) == "table" then
             APP.items = data
-            log("База предметов: " .. tostring(#(function()
-                local keys = {}
-                for k in pairs(data) do keys[#keys + 1] = k end
-                return keys
-            end)()) .. " записей (кэш)")
-            return true
+            cached_ok = true
+            local item_count = 0
+            for _ in pairs(data) do item_count = item_count + 1 end
+            local stamp = tonumber(read_file(stamp_path)) or 0
+            if os.time() - stamp < 86400 then
+                log("База предметов: " .. tostring(item_count) .. " записей (кэш)")
+                return true
+            end
         end
     end
 
     local ok, downloaded = pcall(http_get, ITEMS_URL, 35)
     if not ok then
+        if cached_ok then
+            log("Не удалось обновить базу предметов, оставлен кэш: " .. tostring(downloaded))
+            return true
+        end
         APP.items = {}
         log("База предметов недоступна: " .. tostring(downloaded))
         return false
@@ -148,6 +156,10 @@ local function load_items()
 
     local good, data = pcall(decode_json, downloaded, "items.json")
     if not good then
+        if cached_ok then
+            log("Новая база предметов повреждена, оставлен кэш")
+            return true
+        end
         APP.items = {}
         log("Ошибка базы предметов: " .. tostring(data))
         return false
@@ -155,9 +167,10 @@ local function load_items()
 
     APP.items = data
     write_file(cache_path, downloaded)
+    write_file(stamp_path, tostring(os.time()))
     local count = 0
     for _ in pairs(data) do count = count + 1 end
-    log("Загружена база предметов: " .. tostring(count))
+    log("Обновлена база предметов: " .. tostring(count))
     return true
 end
 
@@ -508,7 +521,6 @@ imgui.OnFrame(
     function() return APP.open[0] end,
     function()
         local io = imgui.GetIO()
-        io.IniFilename = nil
         draw_menu()
     end
 )
