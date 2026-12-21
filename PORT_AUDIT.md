@@ -18,7 +18,7 @@
 
 ## First NeoMloader beta
 
-- Release: `0.1.1` (`release/update.json`).
+- Release: `0.1.2` (`release/update.json`).
 - Client: `release/ArzMarket_Neo.lua`.
 - Currently implemented: read-only live marketplace feed, Sale and Buy offer lists, item-name mapping, search, server filter, price sorting, lavka directory, logs and manual refresh.
 - Feed endpoint: `https://api.arz.market/api/getSelectedMarketplace/-1`.
@@ -36,7 +36,7 @@
 
 ## Validation and remaining work
 
-- GitHub Actions run `50753133186` completed successfully for release `0.1.1`: LuaJIT parsed both Lua files and Python verified the release byte size and SHA-256 against the manifest.
+- GitHub Actions run `50754555444` completed all validation steps successfully for release `0.1.2` and updater `1.2.1`: LuaJIT parsed both Lua files, the mocked UI test passed for sale/buy/lavka rendering, and Python verified both byte sizes and SHA-256 values against the manifest.
 - This CI check does not exercise the game process, live API connection, mimgui touch behavior, or file permissions on the user's phone.
 - First in-game runtime validation remains outstanding.
 - The original 3.57 binary is not directly portable. Further parity requires source-level recovery or careful reconstruction of each feature; transaction and auth behavior must not be guessed.
