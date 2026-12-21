@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.4"
+local SCRIPT_VERSION = "0.1.5"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -38,14 +38,15 @@ local APP = {
     last_buy_count = 0
 }
 
+local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
 local function log(message)
-    local line = os.date("%H:%M:%S") .. "  " .. tostring(message)
-    APP.logs[#APP.logs + 1] = line
+    local line = os.date("%Y-%m-%d %H:%M:%S") .. " [Client] " .. tostring(message)
+    APP.logs[#APP.logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(message)
     if #APP.logs > 120 then table.remove(APP.logs, 1) end
     print("[ArzMarket] " .. tostring(message))
     pcall(function()
-        local f = io.open("/sdcard/Android/media/com.arizona21.game.web/neomloader/ArzMarket_client.log", "a")
-        if f then f:write(os.date("%Y-%m-%d %H:%M:%S") .. " [Client] " .. tostring(message) .. "\\n"); f:close() end
+        local f = io.open(LOG_PATH, "a")
+        if f then f:write(line .. "\n"); f:close() end
     end)
 end
 
@@ -72,11 +73,13 @@ end
 
 local function copy_diagnostic_report()
     local report = build_diagnostic_report()
-    local copied, err = false, "clipboard API unavailable"
-    if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
-    elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
-    if copied then log("Диагностика скопирована в буфер обмена. Вставь её сюда.")
-    else log("Копирование не сработало: " .. tostring(err)) end
+    local f, err = io.open(LOG_PATH, "a")
+    if not f then log("Не удалось открыть LogArz.txt: " .. tostring(err)); return end
+    f:write("\n========== CLIENT DIAGNOSTIC REPORT ==========\n")
+    f:write(report)
+    f:write("\n========== END REPORT ==========\n")
+    f:close()
+    log("Диагностический отчёт добавлен в LogArz.txt")
 end
 
 local function safe_number(value, fallback)
@@ -506,7 +509,7 @@ local function draw_logs()
     if imgui.Button("СКОПИРОВАТЬ ЛОГ") then copy_diagnostic_report() end
     imgui.SameLine()
     if imgui.Button("Очистить лог") then APP.logs = {} end
-    imgui.TextUnformatted("Для лога загрузчика используй /arzlogcopy.")
+    imgui.TextUnformatted("Все логи сохраняются в LogArz.txt.")
     imgui.Separator()
     imgui.BeginChild("##arz_logs", imgui.ImVec2(0, 0), false)
     for i = #APP.logs, 1, -1 do imgui.TextUnformatted(APP.logs[i]) end
