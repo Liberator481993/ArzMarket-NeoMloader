@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.19"
+local SCRIPT_VERSION = "0.1.20"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -65,6 +65,14 @@ local APP = {
     cef_display_count = 0,
     packet_text_seen = false,
     packet_hook_installed = false,
+    packet_220_offset_api = false,
+    packet_220_last_offset = "—",
+    packet_220_last_bits = "—",
+    packet_220_last_layout = "—",
+    packet_220_last_subid = "—",
+    packet_220_parse_errors = 0,
+    arizona_subids = {},
+    waiting_reason = nil,
     commands_registered = false
 }
 
@@ -78,6 +86,20 @@ local function log(message)
         local f = io.open(LOG_PATH, "a")
         if f then f:write(line .. "\n"); f:close() end
     end)
+end
+
+local function summarize_arizona_subids()
+    local entries = {}
+    for sub_id, count in pairs(APP.arizona_subids or {}) do
+        entries[#entries + 1] = { id = tonumber(sub_id) or -1, count = tonumber(count) or 0 }
+    end
+    table.sort(entries, function(a, b) return a.id < b.id end)
+    local parts = {}
+    for i = 1, math.min(#entries, 20) do
+        parts[#parts + 1] = tostring(entries[i].id) .. "=" .. tostring(entries[i].count)
+    end
+    if #entries > 20 then parts[#parts + 1] = "... +" .. tostring(#entries - 20) end
+    return #parts > 0 and table.concat(parts, ", ") or "—"
 end
 
 local function build_diagnostic_report()
@@ -108,6 +130,13 @@ local function build_diagnostic_report()
         "onReceivePacket callbacks: " .. tostring(APP.packet_callback_count),
         "onReceivePacket sample IDs: " .. tostring(table.concat(APP.packet_id_samples, ", ")),
         "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
+        "Packet 220 read-offset API: " .. tostring(APP.packet_220_offset_api),
+        "Packet 220 last original offset: " .. tostring(APP.packet_220_last_offset),
+        "Packet 220 last size (bits): " .. tostring(APP.packet_220_last_bits),
+        "Packet 220 last layout: " .. tostring(APP.packet_220_last_layout),
+        "Packet 220 last sub-ID: " .. tostring(APP.packet_220_last_subid),
+        "Packet 220 parse errors: " .. tostring(APP.packet_220_parse_errors),
+        "Arizona sub-ID counts: " .. summarize_arizona_subids(),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
         "Lua: " .. tostring(_VERSION),
         "",
@@ -244,10 +273,14 @@ local function capture_game_api_token(text)
         ("Игровой API-токен получен и сохранён локально для сервера " .. server) or
         ("Игровой API-токен получен для сервера " .. server .. ", но локальное сохранение не удалось"))
     if not APP.loading then
-        APP.loading = true
         APP.error = ""
-        APP.status = "Загрузка данных..."
-        APP.pending = true
+        if APP.marketplace_auth_ready and type(refresh_marketplace) == "function" then
+            refresh_marketplace()
+        else
+            APP.status = "Игровая авторизация получена"
+            APP.last_api_http = "ожидание ключа Marketplace"
+            APP.error = "Игровой токен получен. Подтверди ключ Marketplace во вкладке Аккаунт."
+        end
     end
 end
 
@@ -446,9 +479,10 @@ local function install_game_token_capture()
         return false
     end
 
-    -- Arizona packet 220 is multiplexed: outer packet ID, then a one-byte
-    -- Arizona sub-ID. onArizonaDisplay is sub-ID 17:
-    -- u32 server_id, u16 text_length, u8 encoded, then string data.
+    -- Arizona packet 220 contains a one-byte sub-ID after the RakNet packet ID.
+    -- NeoMloader can share this BitStream with other callbacks, so always read
+    -- from bit zero when cursor APIs are available and restore the caller's cursor.
+    -- Some runtimes expose the packet body without its outer ID; accept both layouts.
     local function on_receive_packet(id, bs)
         APP.packet_callback_count = APP.packet_callback_count + 1
         if #APP.packet_id_samples < 12 then
@@ -465,54 +499,107 @@ local function install_game_token_capture()
 
         local get_offset = raknetBitStreamGetReadOffset
         local set_offset = raknetBitStreamSetReadOffset
+        local offset_api = type(get_offset) == "function" and type(set_offset) == "function"
+        APP.packet_220_offset_api = offset_api
         local saved_offset
-        if type(get_offset) == "function" and type(set_offset) == "function" then
+        if offset_api then
             local offset_ok, offset = pcall(get_offset, bs)
-            if offset_ok then saved_offset = offset end
+            if offset_ok and tonumber(offset) ~= nil then
+                saved_offset = tonumber(offset)
+                local rewind_ok = pcall(set_offset, bs, 0)
+                if not rewind_ok then
+                    APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
+                    APP.packet_220_last_offset = tostring(saved_offset) .. " (rewind failed)"
+                    log("Arizona packet 220: не удалось сбросить read offset")
+                    return
+                end
+            else
+                APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
+                APP.packet_220_last_offset = "get offset failed"
+                log("Arizona packet 220: не удалось получить read offset")
+                return
+            end
+        else
+            APP.packet_220_last_offset = "offset API unavailable; current cursor used"
         end
 
-        local read_ok, sub_id, payload = pcall(function()
-            raknetBitStreamIgnoreBits(bs, 8)
-            local sub = tonumber(raknetBitStreamReadInt8(bs)) or -1
+        local used_bits = "—"
+        if type(raknetBitStreamGetNumberOfBitsUsed) == "function" then
+            local bits_ok, bits = pcall(raknetBitStreamGetNumberOfBitsUsed, bs)
+            if bits_ok and tonumber(bits) then used_bits = tostring(tonumber(bits)) end
+        end
+        APP.packet_220_last_bits = used_bits
+        APP.packet_220_last_offset = saved_offset ~= nil and tostring(saved_offset) or APP.packet_220_last_offset
+
+        local read_ok, sub_id, payload, layout = pcall(function()
+            if type(raknetBitStreamReadInt8) ~= "function" then
+                error("BitStream Int8 reader unavailable")
+            end
+            local first = tonumber(raknetBitStreamReadInt8(bs))
+            if first == nil then error("empty packet stream") end
+            first = first % 256
+
+            local sub
+            local packet_layout
+            if first == 220 then
+                sub = tonumber(raknetBitStreamReadInt8(bs))
+                packet_layout = "packet-id + sub-ID"
+            else
+                sub = first
+                packet_layout = "body-only (sub-ID at offset zero)"
+            end
+            if sub == nil then error("missing Arizona sub-ID") end
+            sub = sub % 256
+            APP.packet_220_last_layout = packet_layout
+            APP.packet_220_last_subid = tostring(sub)
+            APP.arizona_subids[sub] = (APP.arizona_subids[sub] or 0) + 1
+
             if sub ~= 17 then
-                APP.arizona_subids = APP.arizona_subids or {}
-                local count = (APP.arizona_subids[sub] or 0) + 1
-                APP.arizona_subids[sub] = count
-                if count == 1 and (APP.arizona_unique_subids or 0) < 12 then
+                if APP.arizona_subids[sub] == 1 and (APP.arizona_unique_subids or 0) < 12 then
                     APP.arizona_unique_subids = (APP.arizona_unique_subids or 0) + 1
-                    log("Arizona packet 220 subId=" .. tostring(sub))
+                    log("Arizona packet 220 subId=" .. tostring(sub) .. " (" .. packet_layout .. ")")
                 end
-                return sub, nil
+                return sub, nil, packet_layout
             end
 
             local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
             local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+            if length < 0 then length = length + 65536 end
             local encoded = tonumber(raknetBitStreamReadInt8(bs)) or 0
+            encoded = encoded % 256
             if length <= 0 or length > 65535 then
                 log("Arizona onArizonaDisplay: некорректная длина=" .. tostring(length))
-                return sub, nil
+                return sub, nil, packet_layout
             end
 
             local text
             if encoded == 0 then
                 text = raknetBitStreamReadString(bs, length) or ""
             else
-                text = raknetBitStreamDecodeString(bs, length + 1) or ""
+                if type(raknetBitStreamDecodeString) ~= "function" then
+                    error("BitStream encoded-string decoder unavailable")
+                end
+                text = raknetBitStreamDecodeString(bs, length + encoded) or ""
             end
-            return sub, type(text) == "string" and text or ""
+            return sub, type(text) == "string" and text or "", packet_layout
         end)
 
         if saved_offset ~= nil then
-            pcall(set_offset, bs, saved_offset)
+            local restored = pcall(set_offset, bs, saved_offset)
+            if not restored then
+                APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
+                log("Arizona packet 220: не удалось восстановить read offset")
+            end
         end
         if not read_ok then
+            APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
             log("Arizona packet 220: ошибка чтения (подробности скрыты)")
             return
         end
 
         if sub_id == 17 then
             APP.cef_display_count = APP.cef_display_count + 1
-            log("Arizona onArizonaDisplay получен")
+            log("Arizona onArizonaDisplay получен (" .. tostring(layout) .. ")")
             if type(payload) == "string" and payload ~= "" then
                 local has_event = payload:find("event.api.setToken", 1, true) ~= nil
                 if has_event and not APP.packet_text_seen then
@@ -827,11 +914,38 @@ end
 
 refresh_marketplace = function()
     if APP.loading then return end
+
+    if not APP.auth_ready or APP.game_api_token == "" or APP.game_server_id == "" then
+        APP.pending = false
+        APP.loading = false
+        APP.last_api_http = "ожидание токена"
+        APP.status = "Ожидание авторизации игры"
+        APP.error = "Зайди на сервер Arizona и дождись подключения игрового API."
+        if APP.waiting_reason ~= "game-token" then
+            log("Ожидаю event.api.setToken от игрового клиента")
+        end
+        APP.waiting_reason = "game-token"
+        return
+    end
+
+    if not APP.marketplace_auth_ready or ffi.string(APP.premium_key) == "" then
+        APP.pending = false
+        APP.loading = false
+        APP.last_api_http = "ожидание ключа Marketplace"
+        APP.status = "Нужна авторизация Marketplace"
+        APP.error = "Получи ключ через Telegram/VK, введи его во вкладке Аккаунт и нажми Проверить."
+        if APP.waiting_reason ~= "marketplace-key" then
+            log("Ожидаю ключ Marketplace из Telegram/VK")
+        end
+        APP.waiting_reason = "marketplace-key"
+        return
+    end
+
+    APP.waiting_reason = nil
     APP.loading = true
     APP.error = ""
     APP.status = "Загрузка данных..."
     log("Запрос marketplace API")
-
     APP.pending = true
 end
 
@@ -1253,7 +1367,10 @@ return {
         end
         if os.time() >= next_auto then
             next_auto = os.time() + 300
-            if APP.ready or APP.error ~= "" then refresh_marketplace() end
+            if APP.auth_ready and APP.marketplace_auth_ready and
+                (APP.ready or APP.error ~= "") then
+                refresh_marketplace()
+            end
         end
         if APP.pending then run_refresh() end
     end
