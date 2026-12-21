@@ -4,15 +4,10 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.26"
+local SCRIPT_VERSION = "0.1.28"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
-
--- Load the low-level network bridge before UI and HTTP libraries so the
--- packet event dispatcher is available as early as possible during startup.
-local RAKLUA_OK, RAKLUA_MODULE = pcall(require, "RakLua")
-local RAKLUA_ERROR = RAKLUA_OK and "" or tostring(RAKLUA_MODULE)
 
 local imgui = require("mimgui")
 local ffi = require("ffi")
@@ -23,6 +18,9 @@ local APP = {
     open = imgui.new.bool(false),
     search = imgui.new.char[128](""),
     premium_key = imgui.new.char[256](""),
+    game_api_token_input = imgui.new.char[4096](""),
+    game_server_id_input = imgui.new.char[16](""),
+    auth_status = "Игровой токен не введён",
     marketplace_auth_ready = false,
     marketplace_auth_pending_check = false,
     marketplace_auth_checking = false,
@@ -59,34 +57,6 @@ local APP = {
     auth_ready = false,
     game_api_token = "",
     game_server_id = "",
-    packet_callback_count = 0,
-    packet_id_samples = {},
-    arizona_packet_count = 0,
-    cef_display_count = 0,
-    cef_load_js_count = 0,
-    cef_load_html_count = 0,
-    packet_text_seen = false,
-    packet_hook_installed = false,
-    packet_220_offset_api = false,
-    packet_220_last_offset = "—",
-    packet_220_last_bits = "—",
-    packet_220_last_layout = "—",
-    packet_220_last_subid = "—",
-    packet_220_parse_errors = 0,
-    arizona_subids = {},
-    rpc_hook_installed = false,
-    send_packet_hook_installed = false,
-    send_packet_callback_count = 0,
-    cef_outgoing_220_seen = 0,
-    cef_outgoing_220_subids = {},
-    cef_outgoing_parse_errors = 0,
-    rpc_callback_count = 0,
-    rpc_220_seen = 0,
-    rpc_220_subids = {},
-    rpc_220_parse_errors = 0,
-    raw_packet_scan_count = 0,
-    raw_packet_scan_bytes = 0,
-    raw_packet_marker_hits = 0,
     waiting_reason = nil,
     commands_registered = false
 }
@@ -101,29 +71,6 @@ local function log(message)
         local f = io.open(LOG_PATH, "a")
         if f then f:write(line .. "\n"); f:close() end
     end)
-end
-
-local function summarize_subid_map(map)
-    local parts = {}
-    for sub_id, count in pairs(map or {}) do
-        parts[#parts + 1] = tostring(sub_id) .. "=" .. tostring(count)
-    end
-    table.sort(parts)
-    return #parts > 0 and table.concat(parts, ", ") or "—"
-end
-
-local function summarize_arizona_subids()
-    local entries = {}
-    for sub_id, count in pairs(APP.arizona_subids or {}) do
-        entries[#entries + 1] = { id = tonumber(sub_id) or -1, count = tonumber(count) or 0 }
-    end
-    table.sort(entries, function(a, b) return a.id < b.id end)
-    local parts = {}
-    for i = 1, math.min(#entries, 20) do
-        parts[#parts + 1] = tostring(entries[i].id) .. "=" .. tostring(entries[i].count)
-    end
-    if #entries > 20 then parts[#parts + 1] = "... +" .. tostring(#entries - 20) end
-    return #parts > 0 and table.concat(parts, ", ") or "—"
 end
 
 local function build_diagnostic_report()
@@ -148,35 +95,8 @@ local function build_diagnostic_report()
         "API records: " .. tostring(APP.last_api_records),
         "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
-        "RakLua module: " .. (RAKLUA_OK and "loaded" or ("unavailable: " .. RAKLUA_ERROR)),
-        "Packet hook installed: " .. tostring(APP.packet_hook_installed),
-        "Chat commands registered: " .. tostring(APP.commands_registered),
-        "onReceivePacket callbacks: " .. tostring(APP.packet_callback_count),
-        "onReceivePacket sample IDs: " .. tostring(table.concat(APP.packet_id_samples, ", ")),
-        "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
-        "Packet 220 read-offset API: " .. tostring(APP.packet_220_offset_api),
-        "Packet 220 last original offset: " .. tostring(APP.packet_220_last_offset),
-        "Packet 220 last size (bits): " .. tostring(APP.packet_220_last_bits),
-        "Packet 220 last layout: " .. tostring(APP.packet_220_last_layout),
-        "Packet 220 last sub-ID: " .. tostring(APP.packet_220_last_subid),
-        "Packet 220 parse errors: " .. tostring(APP.packet_220_parse_errors),
-        "Arizona sub-ID counts: " .. summarize_arizona_subids(),
-        "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
-        "Arizona onArizonaLoadJs payloads: " .. tostring(APP.cef_load_js_count),
-        "Arizona onArizonaLoadHtml payloads: " .. tostring(APP.cef_load_html_count),
-        "RPC hook installed: " .. tostring(APP.rpc_hook_installed),
-        "Outgoing packet hook installed: " .. tostring(APP.send_packet_hook_installed),
-        "onSendPacket callbacks: " .. tostring(APP.send_packet_callback_count),
-        "Outgoing CEF packet 220 seen: " .. tostring(APP.cef_outgoing_220_seen),
-        "Outgoing CEF sub-ID counts: " .. summarize_subid_map(APP.cef_outgoing_220_subids),
-        "Outgoing CEF parse errors: " .. tostring(APP.cef_outgoing_parse_errors),
-        "onReceiveRpc callbacks: " .. tostring(APP.rpc_callback_count),
-        "Arizona RPC 220 seen: " .. tostring(APP.rpc_220_seen),
-        "Arizona RPC 220 sub-ID counts: " .. summarize_subid_map(APP.rpc_220_subids),
-        "Arizona RPC 220 parse errors: " .. tostring(APP.rpc_220_parse_errors),
-        "Raw packet scans: " .. tostring(APP.raw_packet_scan_count),
-        "Raw packet scan bytes: " .. tostring(APP.raw_packet_scan_bytes),
-        "Raw packet setToken marker hits: " .. tostring(APP.raw_packet_marker_hits),
+        "Game API token configured: " .. tostring(APP.auth_ready),
+        "Game server ID: " .. (APP.auth_ready and tostring(APP.game_server_id) or "—"),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -288,60 +208,6 @@ local function decode_json(raw, label)
     end
     return value
 end
-local function save_game_auth(token, server)
-    token = tostring(token or "")
-    server = tostring(server or "")
-    if token == "" or #token > 4096 or token:find("[%c]") then return false end
-    if not server:match("^%d+$") then return false end
-    local ok, encoded = pcall(json.encode, { token = token, server = server })
-    if not ok or type(encoded) ~= "string" then return false end
-    return write_file(AUTH_PATH, encoded) == true
-end
-
-local refresh_marketplace
-
-local function capture_game_api_token(text)
-    if type(text) ~= "string" or not text:find("event.api.setToken", 1, true) then return end
-    local token = text:match('"token"%s*:%s*"([^"]+)"')
-    local server = text:match('"server"%s*:%s*"?([%d]+)"?')
-    if not token or not server then return end
-    if token == APP.game_api_token and server == APP.game_server_id then return end
-    APP.game_api_token = token
-    APP.game_server_id = server
-    local saved = save_game_auth(token, server)
-    APP.auth_ready = true
-    log(saved and
-        ("Игровой API-токен получен и сохранён локально для сервера " .. server) or
-        ("Игровой API-токен получен для сервера " .. server .. ", но локальное сохранение не удалось"))
-    if not APP.loading then
-        APP.error = ""
-        if APP.marketplace_auth_ready and type(refresh_marketplace) == "function" then
-            refresh_marketplace()
-        else
-            APP.status = "Игровая авторизация получена"
-            APP.last_api_http = "ожидание ключа Marketplace"
-            APP.error = "Игровой токен получен. Подтверди ключ Marketplace во вкладке Аккаунт."
-        end
-    end
-end
-
-local function load_game_auth()
-    local raw = read_file(AUTH_PATH)
-    if not raw then return end
-    local ok, saved = pcall(json.decode, raw)
-    if not ok or type(saved) ~= "table" then return end
-    local token = tostring(saved.token or "")
-    local server = tostring(saved.server or "")
-    if token ~= "" and #token <= 4096 and not token:find("[%c]") and server:match("^%d+$") then
-        APP.game_api_token = token
-        APP.game_server_id = server
-        APP.auth_ready = true
-        log("Локальная игровая авторизация загружена для сервера " .. server)
-    end
-end
-
-local PREMIUM_AUTH_PATH = join_path(BASE_DIR, "ArzMarketPremium.json")
-
 local function set_char_buffer(buffer, value)
     value = tostring(value or "")
     local ok = pcall(function()
@@ -350,6 +216,79 @@ local function set_char_buffer(buffer, value)
     end)
     return ok
 end
+
+local function save_game_auth(token, server)
+    token = tostring(token or "")
+    server = tostring(server or "")
+    if token == "" or #token > 4095 or token:find("[%c]") then return false end
+    if not server:match("^%d+$") or #server > 10 then return false end
+    local ok, encoded = pcall(json.encode, { token = token, server = server })
+    if not ok or type(encoded) ~= "string" then return false end
+    return write_file(AUTH_PATH, encoded) == true
+end
+
+local refresh_marketplace
+
+local function load_game_auth()
+    local raw = read_file(AUTH_PATH)
+    if not raw then return end
+    local ok, saved = pcall(json.decode, raw)
+    if not ok or type(saved) ~= "table" then return end
+    local token = tostring(saved.token or "")
+    local server = tostring(saved.server or "")
+    if token ~= "" and #token <= 4095 and not token:find("[%c]")
+        and server:match("^%d+$") and #server <= 10 then
+        APP.game_api_token = token
+        APP.game_server_id = server
+        APP.auth_ready = true
+        set_char_buffer(APP.game_api_token_input, token)
+        set_char_buffer(APP.game_server_id_input, server)
+        log("Локальная игровая авторизация загружена для сервера " .. server)
+    end
+end
+
+local function apply_manual_game_auth()
+    local token = ffi.string(APP.game_api_token_input)
+    local server = ffi.string(APP.game_server_id_input)
+    if token == "" then APP.auth_status = "Введи игровой API-токен"; return false end
+    if #token > 4095 or token:find("[%c]") then
+        APP.auth_status = "Некорректный формат игрового токена"; return false
+    end
+    if not server:match("^%d+$") or #server > 10 then
+        APP.auth_status = "ID сервера должен содержать только цифры"; return false
+    end
+    if not save_game_auth(token, server) then
+        APP.auth_status = "Не удалось сохранить авторизацию"
+        log("Не удалось сохранить локальную игровую авторизацию")
+        return false
+    end
+    APP.game_api_token, APP.game_server_id, APP.auth_ready = token, server, true
+    APP.auth_status = "Игровая авторизация сохранена локально"
+    APP.error = ""
+    APP.status = "Игровая авторизация настроена"
+    log("Ручная игровая авторизация сохранена для сервера " .. server .. "; значение токена скрыто")
+    if APP.marketplace_auth_ready and type(refresh_marketplace) == "function" then
+        refresh_marketplace()
+    else
+        APP.last_api_http = "ожидание ключа Marketplace"
+        APP.error = "Игровой токен сохранён. Подтверди ключ Marketplace во вкладке Аккаунт."
+    end
+    return true
+end
+
+local function clear_manual_game_auth()
+    APP.game_api_token, APP.game_server_id, APP.auth_ready = "", "", false
+    set_char_buffer(APP.game_api_token_input, "")
+    set_char_buffer(APP.game_server_id_input, "")
+    APP.auth_status = "Игровая авторизация удалена"
+    pcall(os.remove, AUTH_PATH)
+    APP.ready, APP.offers, APP.shops, APP.users = false, {}, {}, {}
+    APP.status = "Требуется игровая авторизация"
+    APP.last_api_http = "ожидание токена"
+    log("Локальная игровая авторизация удалена")
+end
+
+local PREMIUM_AUTH_PATH = join_path(BASE_DIR, "ArzMarketPremium.json")
 
 local function save_marketplace_auth()
     local key = ffi.string(APP.premium_key)
@@ -487,378 +426,8 @@ local function open_auth_link(url, label)
     log("Ссылка авторизации показана в чате: " .. tostring(label))
 end
 
-local function redact_packet_sample(payload)
-    local safe = tostring(payload or "")
-    local redacted = 0
-    local sensitive_fields = {
-        "token", "authToken", "authKey", "authClient",
-        "password", "secret", "authorization", "cookie"
-    }
-    for _, key in ipairs(sensitive_fields) do
-        local count
-        safe, count = safe:gsub('("' .. key .. '"%s*:%s*")[^"]*(")', '%1[REDACTED]%2')
-        redacted = redacted + count
-    end
-    local count
-    safe, count = safe:gsub('(setToken%s*%(%s*")[^"]*(")', '%1[REDACTED]%2')
-    redacted = redacted + count
-    safe = safe:gsub("[%c]", " ")
-    if redacted == 0 then return nil end
-    if #safe > 360 then safe = safe:sub(1, 360) .. " [truncated]" end
-    return safe
-end
-
-local function install_game_token_capture()
-    if APP.packet_hook_installed then return true end
-    if not RAKLUA_OK then
-        log("Перехват пакетов недоступен: не загрузился NeoMloader RakLua bridge: " .. RAKLUA_ERROR)
-        return false
-    end
-    if type(addEventHandler) ~= "function" then
-        log("Перехват игрового API-токена недоступен: addEventHandler")
-        return false
-    end
-
-    -- Arizona packet 220 carries CEF events 10 (LoadJs), 16 (LoadHtml)
-    -- and 17 (Display). Read the documented maybeEncoded fields, not just
-    -- Display: some client builds place the API bootstrap inside LoadJs.
-    local function read_maybe_encoded(bs)
-        local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-        if length < 0 then length = length + 65536 end
-        local encoded = (tonumber(raknetBitStreamReadInt8(bs)) or 0) % 256
-        if length <= 0 or length > 65535 then return "" end
-        if encoded == 0 then
-            return raknetBitStreamReadString(bs, length) or ""
-        end
-        if type(raknetBitStreamDecodeString) ~= "function" then
-            error("Arizona encoded-string decoder unavailable")
-        end
-        -- arizona-events' maybeEncoded format uses length + 1 when encoded.
-        return raknetBitStreamDecodeString(bs, length + 1) or ""
-    end
-
-    -- Scan the raw bytes of every incoming packet for the exact CEF auth
-    -- marker. Arizona Mobile builds may route the bootstrap through a different
-    -- packet/sub-ID than the desktop protocol. Never log raw packet contents.
-    local function scan_raw_packet_for_token(id, bs)
-        if not bs or bs == 0 then return end
-        local get_offset = raknetBitStreamGetReadOffset
-        local set_offset = raknetBitStreamSetReadOffset
-        local get_bits = raknetBitStreamGetNumberOfBitsUsed
-        if type(get_offset) ~= "function" or type(set_offset) ~= "function"
-            or type(get_bits) ~= "function" or type(raknetBitStreamReadString) ~= "function" then
-            return
-        end
-        local ok_bits, bits = pcall(get_bits, bs)
-        bits = ok_bits and tonumber(bits) or nil
-        if not bits or bits < 8 or bits > 1048576 then return end
-        local byte_count = math.floor((bits + 7) / 8)
-        local ok_offset, offset = pcall(get_offset, bs)
-        if not ok_offset or tonumber(offset) == nil then return end
-        offset = tonumber(offset)
-        if not pcall(set_offset, bs, 0) then return end
-        local ok_read, raw = pcall(raknetBitStreamReadString, bs, byte_count)
-        pcall(set_offset, bs, offset)
-        if not ok_read or type(raw) ~= "string" or raw == "" then return end
-        APP.raw_packet_scan_count = APP.raw_packet_scan_count + 1
-        APP.raw_packet_scan_bytes = APP.raw_packet_scan_bytes + #raw
-        if raw:find("event.api.setToken", 1, true) then
-            APP.raw_packet_marker_hits = APP.raw_packet_marker_hits + 1
-            log("Raw packet scan found CEF setToken marker: packet id=" ..
-                tostring(id) .. ", bytes=" .. tostring(#raw))
-            local safe_sample = redact_packet_sample(raw)
-            if safe_sample then
-                log("raw_packet safe sample: " .. safe_sample)
-            else
-                log("raw_packet safe sample suppressed: token value was not safely recognized")
-            end
-            capture_game_api_token(raw)
-        end
-    end
-
-    -- Some runtimes expose the packet body without its outer ID; accept both layouts.
-    local function on_receive_packet(id, bs)
-        APP.packet_callback_count = APP.packet_callback_count + 1
-        if #APP.packet_id_samples < 12 then
-            local sample = tostring(id) .. "/" .. type(bs)
-            APP.packet_id_samples[#APP.packet_id_samples + 1] = sample
-            log("onReceivePacket callback: id=" .. tostring(id) .. ", bs=" .. type(bs))
-        end
-        scan_raw_packet_for_token(id, bs)
-        if tonumber(id) ~= 220 then return end
-        APP.arizona_packet_count = APP.arizona_packet_count + 1
-        if not bs or bs == 0 then
-            log("Arizona packet 220 callback без BitStream")
-            return
-        end
-
-        local get_offset = raknetBitStreamGetReadOffset
-        local set_offset = raknetBitStreamSetReadOffset
-        local offset_api = type(get_offset) == "function" and type(set_offset) == "function"
-        APP.packet_220_offset_api = offset_api
-        local saved_offset
-        if offset_api then
-            local offset_ok, offset = pcall(get_offset, bs)
-            if offset_ok and tonumber(offset) ~= nil then
-                saved_offset = tonumber(offset)
-                local rewind_ok = pcall(set_offset, bs, 0)
-                if not rewind_ok then
-                    APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
-                    APP.packet_220_last_offset = tostring(saved_offset) .. " (rewind failed)"
-                    log("Arizona packet 220: не удалось сбросить read offset")
-                    return
-                end
-            else
-                APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
-                APP.packet_220_last_offset = "get offset failed"
-                log("Arizona packet 220: не удалось получить read offset")
-                return
-            end
-        else
-            APP.packet_220_last_offset = "offset API unavailable; current cursor used"
-            if not APP.packet_220_offset_warning then
-                APP.packet_220_offset_warning = true
-                log("BitStream cursor API unavailable; packet 220 parser cannot rewind safely")
-            end
-        end
-
-        local used_bits = "—"
-        if type(raknetBitStreamGetNumberOfBitsUsed) == "function" then
-            local bits_ok, bits = pcall(raknetBitStreamGetNumberOfBitsUsed, bs)
-            if bits_ok and tonumber(bits) then used_bits = tostring(tonumber(bits)) end
-        end
-        APP.packet_220_last_bits = used_bits
-        APP.packet_220_last_offset = saved_offset ~= nil and tostring(saved_offset) or APP.packet_220_last_offset
-
-        local read_ok, sub_id, payload, layout = pcall(function()
-            if type(raknetBitStreamReadInt8) ~= "function" then
-                error("BitStream Int8 reader unavailable")
-            end
-            local first = tonumber(raknetBitStreamReadInt8(bs))
-            if first == nil then error("empty packet stream") end
-            first = first % 256
-
-            local sub
-            local packet_layout
-            if first == 220 then
-                sub = tonumber(raknetBitStreamReadInt8(bs))
-                packet_layout = "packet-id + sub-ID"
-            else
-                sub = first
-                packet_layout = "body-only (sub-ID at offset zero)"
-            end
-            if sub == nil then error("missing Arizona sub-ID") end
-            sub = sub % 256
-            APP.packet_220_last_layout = packet_layout
-            APP.packet_220_last_subid = tostring(sub)
-            APP.arizona_subids[sub] = (APP.arizona_subids[sub] or 0) + 1
-
-            if sub ~= 10 and sub ~= 16 and sub ~= 17 then
-                if APP.arizona_subids[sub] == 1 and (APP.arizona_unique_subids or 0) < 12 then
-                    APP.arizona_unique_subids = (APP.arizona_unique_subids or 0) + 1
-                    log("Arizona packet 220 subId=" .. tostring(sub) .. " (" .. packet_layout .. ")")
-                end
-                return sub, nil, packet_layout
-            end
-
-            local text = ""
-            if sub == 10 then
-                -- onArizonaLoadJs: 16 opaque bytes, JS, auxiliary string, server ID.
-                if type(raknetBitStreamIgnoreBits) == "function" then
-                    raknetBitStreamIgnoreBits(bs, 128)
-                else
-                    for _ = 1, 16 do raknetBitStreamReadInt8(bs) end
-                end
-                local js = read_maybe_encoded(bs)
-                local auxiliary = read_maybe_encoded(bs)
-                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
-                text = tostring(js or "") .. "\n" .. tostring(auxiliary or "")
-            elseif sub == 16 then
-                -- onArizonaLoadHtml: server ID followed by a maybeEncoded URL.
-                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
-                text = read_maybe_encoded(bs)
-            else
-                -- onArizonaDisplay: server ID followed by a maybeEncoded CEF event.
-                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
-                text = read_maybe_encoded(bs)
-            end
-            return sub, type(text) == "string" and text or "", packet_layout
-        end)
-
-        if saved_offset ~= nil then
-            local restored = pcall(set_offset, bs, saved_offset)
-            if not restored then
-                APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
-                log("Arizona packet 220: не удалось восстановить read offset")
-            end
-        end
-        if not read_ok then
-            APP.packet_220_parse_errors = APP.packet_220_parse_errors + 1
-            log("Arizona packet 220: ошибка чтения (подробности скрыты)")
-            return
-        end
-
-        if sub_id == 17 then
-            APP.cef_display_count = APP.cef_display_count + 1
-            log("Arizona onArizonaDisplay получен (" .. tostring(layout) .. ")")
-        elseif sub_id == 10 then
-            APP.cef_load_js_count = APP.cef_load_js_count + 1
-            if APP.cef_load_js_count == 1 then
-                log("Arizona onArizonaLoadJs получен; проверяю JS и вспомогательный текст на безопасные маркеры")
-            end
-        elseif sub_id == 16 then
-            APP.cef_load_html_count = APP.cef_load_html_count + 1
-        end
-        if (sub_id == 10 or sub_id == 16 or sub_id == 17)
-            and type(payload) == "string" and payload ~= "" then
-            local has_event = payload:find("event.api.setToken", 1, true) ~= nil
-            if has_event and not APP.packet_text_seen then
-                APP.packet_text_seen = true
-                log("Arizona CEF setToken найден в subId " .. tostring(sub_id) ..
-                    "; длина текста=" .. tostring(#payload))
-                local safe_sample = redact_packet_sample(payload)
-                if safe_sample then
-                    log("packet_text safe sample: " .. safe_sample)
-                else
-                    log("packet_text safe sample suppressed: token value was not safely recognized")
-                end
-            end
-            capture_game_api_token(payload)
-        end
-    end
-
-    local ok, err = pcall(addEventHandler, "onReceivePacket", on_receive_packet)
-    if not ok then
-        log("Не удалось подключить onReceivePacket: " .. tostring(err))
-        return false
-    end
-
-    -- CEF browser replies can travel back as outgoing packet 220 / sub-ID 18.
-    -- Observe without consuming the packet and restore the shared BitStream cursor.
-    local function on_send_packet(id, bs)
-        APP.send_packet_callback_count = APP.send_packet_callback_count + 1
-        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
-        local get_offset, set_offset = raknetBitStreamGetReadOffset, raknetBitStreamSetReadOffset
-        if type(get_offset) ~= "function" or type(set_offset) ~= "function" then
-            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
-            return
-        end
-        local got, offset = pcall(get_offset, bs)
-        if not got or tonumber(offset) == nil then
-            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
-            return
-        end
-        offset = tonumber(offset)
-        if not pcall(set_offset, bs, 0) then
-            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
-            return
-        end
-        local parsed, sub, payload = pcall(function()
-            -- onSendPacket exposes the full RakNet packet; skip its packet ID.
-            local _packet_id = raknetBitStreamReadInt8(bs)
-            local value = tonumber(raknetBitStreamReadInt8(bs))
-            if value == nil then error("missing CEF packet sub-ID") end
-            value = value % 256
-            APP.cef_outgoing_220_subids[value] = (APP.cef_outgoing_220_subids[value] or 0) + 1
-            if value ~= 18 then return value, nil end
-            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-            if length < 1 or length > 65535 then return value, nil end
-            local text = raknetBitStreamReadString(bs, length) or ""
-            return value, type(text) == "string" and text or ""
-        end)
-        if not pcall(set_offset, bs, offset) then APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1 end
-        if not parsed then
-            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
-            return
-        end
-        if sub == 18 then
-            APP.cef_outgoing_220_seen = APP.cef_outgoing_220_seen + 1
-            log("Исходящий CEF packet 220 / subId 18 обнаружен; длина=" .. tostring(#(payload or "")))
-            if type(payload) == "string" and payload ~= "" then capture_game_api_token(payload) end
-        end
-    end
-    local send_ok, send_err = pcall(addEventHandler, "onSendPacket", on_send_packet)
-    if not send_ok then
-        log("Перехват исходящего CEF недоступен: " .. tostring(send_err))
-    else
-        APP.send_packet_hook_installed = true
-        log("Дополнительный перехват включён: onSendPacket (CEF 220/18)")
-    end
-
-    -- Observe RPC 220 as an alternate CEF delivery channel on some game builds.
-    -- This hook never blocks traffic and never logs token-bearing payload data.
-    local function on_receive_rpc(id, bs)
-        APP.rpc_callback_count = APP.rpc_callback_count + 1
-        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
-        APP.rpc_220_seen = APP.rpc_220_seen + 1
-        local get_offset, set_offset = raknetBitStreamGetReadOffset, raknetBitStreamSetReadOffset
-        if type(get_offset) ~= "function" or type(set_offset) ~= "function" then
-            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
-            return
-        end
-        local got, offset = pcall(get_offset, bs)
-        if not got or tonumber(offset) == nil then
-            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
-            return
-        end
-        offset = tonumber(offset)
-        if not pcall(set_offset, bs, 0) then
-            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
-            return
-        end
-        local parsed, sub, payload = pcall(function()
-            local first = tonumber(raknetBitStreamReadInt8(bs))
-            if first == nil then error("empty RPC 220") end
-            first = first % 256
-            if first == 220 then
-                first = tonumber(raknetBitStreamReadInt8(bs))
-                if first == nil then error("missing RPC sub-ID") end
-                first = first % 256
-            end
-            APP.rpc_220_subids[first] = (APP.rpc_220_subids[first] or 0) + 1
-            if first ~= 17 then return first, nil end
-            local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
-            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-            if length < 1 or length > 65535 then return first, nil end
-            local encoded = (tonumber(raknetBitStreamReadInt8(bs)) or 0) % 256
-            local value
-            if encoded == 0 then
-                value = raknetBitStreamReadString(bs, length) or ""
-            else
-                if type(raknetBitStreamDecodeString) ~= "function" then error("RPC decoder unavailable") end
-                value = raknetBitStreamDecodeString(bs, length + encoded) or ""
-            end
-            return first, type(value) == "string" and value or ""
-        end)
-        if not pcall(set_offset, bs, offset) then APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1 end
-        if not parsed then
-            APP.rpc_220_parse_errors = APP.rpc_220_parse_errors + 1
-            return
-        end
-        if sub == 17 then
-            APP.cef_display_count = APP.cef_display_count + 1
-            log("Arizona CEF display найден через onReceiveRpc (subId 17)")
-            if type(payload) == "string" and payload ~= "" then capture_game_api_token(payload) end
-        end
-    end
-    local rpc_ok, rpc_err = pcall(addEventHandler, "onReceiveRpc", on_receive_rpc)
-    if not rpc_ok then
-        log("Дополнительный RPC-перехват недоступен: " .. tostring(rpc_err))
-    else
-        APP.rpc_hook_installed = true
-        log("Дополнительный перехват включён: onReceiveRpc")
-    end
-
-    APP.packet_hook_installed = true
-    log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
-    return true
-end
-
--- Arm the packet listener as soon as the runtime/network helpers are defined,
--- before the rest of the UI is constructed.
 load_game_auth()
 load_marketplace_auth()
-local EARLY_PACKET_HOOK_READY = install_game_token_capture()
 
 local function load_items()
     local cache_path = join_path(BASE_DIR, "ArzMarket_items.json")
@@ -1147,9 +716,9 @@ refresh_marketplace = function()
         APP.loading = false
         APP.last_api_http = "ожидание токена"
         APP.status = "Ожидание авторизации игры"
-        APP.error = "Зайди на сервер Arizona и дождись подключения игрового API."
+        APP.error = "Введи игровой API-токен и ID сервера во вкладке Аккаунт."
         if APP.waiting_reason ~= "game-token" then
-            log("Ожидаю event.api.setToken от игрового клиента")
+            log("Ожидаю ручной ввод игрового API-токена")
         end
         APP.waiting_reason = "game-token"
         return
@@ -1183,8 +752,8 @@ local function run_refresh()
         if not APP.auth_ready or APP.game_api_token == "" or APP.game_server_id == "" then
             APP.last_api_http = "ожидание токена"
             APP.status = "Ожидание авторизации игры"
-            APP.error = "Зайди на сервер Arizona и дождись подключения игрового API."
-            log("Ожидаю event.api.setToken от игрового клиента")
+            APP.error = "Введи игровой API-токен и ID сервера во вкладке Аккаунт."
+            log("Ожидаю ручной ввод игрового API-токена")
             return
         end
         if not APP.marketplace_auth_ready or ffi.string(APP.premium_key) == "" then
@@ -1370,6 +939,21 @@ end
 local function draw_account()
     imgui.TextUnformatted("АВТОРИЗАЦИЯ ARIZONA MARKET")
     imgui.Separator()
+    imgui.TextUnformatted("ИГРОВАЯ АВТОРИЗАЦИЯ")
+    imgui.TextUnformatted("Введи игровой API-токен и ID сервера, полученные разрешённым способом.")
+    imgui.InputText("Игровой API-токен", APP.game_api_token_input, ffi.sizeof(APP.game_api_token_input))
+    imgui.InputText("ID сервера", APP.game_server_id_input, ffi.sizeof(APP.game_server_id_input))
+    if imgui.Button("Сохранить игровой токен") then apply_manual_game_auth() end
+    imgui.SameLine()
+    if imgui.Button("Удалить токен") then clear_manual_game_auth() end
+    imgui.TextUnformatted("Статус игры: " .. tostring(APP.auth_status))
+    if APP.auth_ready then
+        imgui.TextUnformatted("Игровая авторизация сохранена локально для сервера " .. tostring(APP.game_server_id))
+        imgui.TextUnformatted("Значение токена не отображается и не записывается в лог.")
+    end
+
+    imgui.Separator()
+    imgui.TextUnformatted("АВТОРИЗАЦИЯ MARKETPLACE")
     imgui.TextUnformatted("1. Открой Telegram или VK и напиши боту команду /start.")
     imgui.TextUnformatted("2. Получи ключ доступа в личном кабинете бота.")
     imgui.TextUnformatted("3. Вставь ключ ниже и нажми Проверить.")
@@ -1385,14 +969,10 @@ local function draw_account()
         verify_marketplace_key()
     end
     imgui.TextUnformatted("Статус: " .. APP.marketplace_auth_status)
-    if APP.marketplace_auth_user ~= "" then
-        imgui.TextUnformatted("Аккаунт: " .. APP.marketplace_auth_user)
-    end
-    if APP.marketplace_auth_end ~= "" then
-        imgui.TextUnformatted("Действует до: " .. APP.marketplace_auth_end)
-    end
+    if APP.marketplace_auth_user ~= "" then imgui.TextUnformatted("Аккаунт: " .. APP.marketplace_auth_user) end
+    if APP.marketplace_auth_end ~= "" then imgui.TextUnformatted("Действует до: " .. APP.marketplace_auth_end) end
     if APP.marketplace_auth_ready then
-        imgui.TextUnformatted("Ключ сохранён локально. Его значение не попадает в LogArz.txt.")
+        imgui.TextUnformatted("Ключ Marketplace сохранён локально. Его значение не попадает в LogArz.txt.")
     end
 end
 
@@ -1535,11 +1115,6 @@ imgui.OnFrame(
     end
 )
 
--- Packet hook was installed before UI construction. Retry only if the bridge
--- was unavailable at that early point.
-local packet_hook_ready = EARLY_PACKET_HOOK_READY
-local next_hook_retry = os.time() + 2
-
 local function toggle_menu()
     APP.open[0] = not APP.open[0]
     log("Menu open=" .. tostring(APP.open[0]))
@@ -1583,10 +1158,6 @@ touch_client_lock()
 return {
     tick = function()
         touch_client_lock()
-        if not packet_hook_ready and os.time() >= next_hook_retry then
-            next_hook_retry = os.time() + 5
-            packet_hook_ready = install_game_token_capture()
-        end
         if not APP.commands_registered then register_commands() end
         if APP.marketplace_auth_pending_check and not APP.marketplace_auth_checking then
             APP.marketplace_auth_pending_check = false
