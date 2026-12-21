@@ -143,7 +143,7 @@ local ignored_packet = { data = string.char(220,161), offset = 0 }
 packet_handlers.onReceivePacket(220, ignored_packet)
 assert(ignored_packet.offset==0,"non-CEF packet BitStream offset was not restored")
 local captured_payload = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_CAPTURED_TOKEN","server":42}`)';
-local packet_data = string.char(220,17,0,0,0,0,#captured_payload % 256,math.floor(#captured_payload / 256),0) .. captured_payload
+local packet_data = string.char(159,17,0,0,0,0,#captured_payload % 256,math.floor(#captured_payload / 256),0) .. captured_payload
 local packet_stream = { data = packet_data, offset = 0 }
 packet_handlers.onReceivePacket(220, packet_stream)
 assert(packet_stream.offset==0,"packet BitStream read offset was not restored")
