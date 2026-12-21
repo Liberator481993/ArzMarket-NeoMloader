@@ -29,7 +29,6 @@ jobs:
             local status
             local bytes
             local args=(--silent --show-error --location --max-time 30 --output "/tmp/arz-probe/${label}.json" --write-out '%{http_code}')
-            if [ "$method" = "GET" ]; then args+=(--get); fi
             if [ "$body_mode" = "json" ]; then
               args+=(--request GET --header 'Content-Type: application/json' --data-raw "$BODY")
             fi
