@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.7"
+local SCRIPT_VERSION = "0.1.8"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -35,7 +35,14 @@ local APP = {
     last_total_users = 0,
     last_shop_count = 0,
     last_sell_count = 0,
-    last_buy_count = 0
+    last_buy_count = 0,
+    last_api_http = "—",
+    last_api_bytes = 0,
+    last_api_root = "—",
+    last_api_path = "—",
+    last_api_records = 0,
+    last_api_lavkas = 0,
+    last_api_sample_keys = "—"
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -63,6 +70,13 @@ local function build_diagnostic_report()
         "Shops: " .. tostring(APP.last_shop_count),
         "Sell offers: " .. tostring(APP.last_sell_count),
         "Buy offers: " .. tostring(APP.last_buy_count),
+        "API HTTP: " .. tostring(APP.last_api_http),
+        "API bytes: " .. tostring(APP.last_api_bytes),
+        "API root: " .. tostring(APP.last_api_root),
+        "API data path: " .. tostring(APP.last_api_path),
+        "API records: " .. tostring(APP.last_api_records),
+        "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
+        "API sample keys: " .. tostring(APP.last_api_sample_keys),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -160,7 +174,7 @@ local function http_get(url, timeout)
     if type(response.text) ~= "string" or response.text == "" then
         error("пустое тело ответа")
     end
-    return response.text
+    return response.text, status
 end
 
 local function decode_json(raw, label)
@@ -271,13 +285,111 @@ local function add_offers_from_user(user, kind, output)
     end
 end
 
-local function normalize_users(decoded)
+local function is_market_user(value)
+    if type(value) ~= "table" then return false end
+    return value.LavkaUid ~= nil
+        or value.items_sell ~= nil
+        or value.items_buy ~= nil
+        or (value.serverId ~= nil and value.username ~= nil)
+end
+
+local function key_summary(value)
+    if type(value) ~= "table" then return type(value) end
+    local keys = {}
+    for key, child in pairs(value) do
+        keys[#keys + 1] = tostring(key) .. ":" .. type(child)
+    end
+    table.sort(keys)
+    local total = #keys
+    while #keys > 18 do table.remove(keys) end
+    if total > #keys then
+        keys[#keys + 1] = "... +" .. tostring(total - #keys)
+    end
+    return table.concat(keys, ", ")
+end
+
+local function find_market_users(node, path, depth)
+    if type(node) ~= "table" or depth > 6 then return nil end
+
+    if is_market_user(node) then
+        return { node }, path, "single-record"
+    end
+
+    local array_count = #node
+    if array_count > 0 then
+        local records = {}
+        for i = 1, array_count do
+            local value = node[i]
+            if is_market_user(value) then
+                records[#records + 1] = value
+            elseif type(value) == "table" then
+                local nested, nested_path, nested_mode =
+                    find_market_users(value, path .. "[" .. tostring(i) .. "]", depth + 1)
+                if nested then
+                    for _, user in ipairs(nested) do records[#records + 1] = user end
+                end
+            end
+        end
+        if #records > 0 then return records, path, "array" end
+    end
+
+    local mapped = {}
+    for key, value in pairs(node) do
+        if type(key) ~= "number" and is_market_user(value) then
+            mapped[#mapped + 1] = value
+        end
+    end
+    if #mapped > 0 then return mapped, path, "object-map" end
+
+    local wrapper_keys = {
+        "data", "users", "marketplace", "result", "records",
+        "items", "list", "payload", "response"
+    }
+    for _, key in ipairs(wrapper_keys) do
+        if type(node[key]) == "table" then
+            local users, found_path, mode =
+                find_market_users(node[key], path .. "." .. key, depth + 1)
+            if users then return users, found_path, mode end
+        end
+    end
+
+    for key, value in pairs(node) do
+        if type(value) == "table" then
+            local users, found_path, mode =
+                find_market_users(value, path .. "." .. tostring(key), depth + 1)
+            if users then return users, found_path, mode end
+        end
+    end
+
+    return nil
+end
+
+local function empty_array_response_path(raw)
+    local trimmed = tostring(raw or ""):match("^%s*(.*)$") or ""
+    if trimmed:sub(1, 1) == "[" and trimmed:match("^%[%s*%]") then
+        return "$"
+    end
+
+    local wrapper_keys = {
+        "data", "users", "marketplace", "result", "records",
+        "items", "list", "payload", "response"
+    }
+    for _, key in ipairs(wrapper_keys) do
+        if trimmed:match('"' .. key .. '"%s*:%s*%[%s*%]') then
+            return "$." .. key
+        end
+    end
+    return nil
+end
+
+local function normalize_users(decoded, raw)
     if type(decoded) ~= "table" then return nil end
-    if type(decoded.data) == "table" then decoded = decoded.data end
-    if type(decoded.users) == "table" then decoded = decoded.users end
-    if type(decoded.marketplace) == "table" then decoded = decoded.marketplace end
-    if type(decoded) ~= "table" then return nil end
-    return decoded
+    local users, path, mode = find_market_users(decoded, "$", 0)
+    if users then return users, path, mode end
+
+    local empty_path = empty_array_response_path(raw)
+    if empty_path then return {}, empty_path, "empty-array" end
+    return nil
 end
 
 local function build_marketplace(users)
@@ -328,6 +440,13 @@ local function build_marketplace(users)
     APP.offers = offers
     APP.shops = shops
     APP.last_total_users = #users
+    APP.last_api_lavkas = 0
+    for _, user in ipairs(users) do
+        local uid = type(user) == "table" and user.LavkaUid or nil
+        if uid ~= nil and tostring(uid) ~= "0" and tostring(uid) ~= "" then
+            APP.last_api_lavkas = APP.last_api_lavkas + 1
+        end
+    end
     APP.last_shop_count = #shops
     APP.last_sell_count = 0
     APP.last_buy_count = 0
@@ -359,9 +478,30 @@ local function run_refresh()
     APP.pending = false
     local ok, result = pcall(function()
         load_items()
-        local raw = http_get(MARKET_API, 35)
-        local users = normalize_users(decode_json(raw, "marketplace"))
-        if not users then error("неизвестный формат ответа") end
+        local raw, http_status = http_get(MARKET_API, 35)
+        APP.last_api_http = tostring(http_status or "unknown")
+        APP.last_api_bytes = #raw
+
+        local decoded = decode_json(raw, "marketplace")
+        APP.last_api_root = "table {" .. key_summary(decoded) .. "}"
+        local users, data_path, data_mode = normalize_users(decoded, raw)
+        if not users then
+            APP.last_api_path = "формат не распознан"
+            APP.last_api_sample_keys = key_summary(decoded)
+            error("неизвестный формат ответа; ключи корня: " .. key_summary(decoded))
+        end
+
+        APP.last_api_path = tostring(data_path) .. " [" .. tostring(data_mode) .. "]"
+        APP.last_api_records = #users
+        APP.last_api_sample_keys = #users > 0 and key_summary(users[1]) or "—"
+        log("API HTTP " .. APP.last_api_http .. ", bytes " .. tostring(APP.last_api_bytes) ..
+            ", records " .. tostring(#users) .. ", path " .. APP.last_api_path)
+        if #users == 0 then
+            log("API вернул пустой список: активных записей в ответе нет")
+        elseif APP.last_api_lavkas == 0 then
+            log("В записях пока не найдено поле LavkaUid; sample keys: " ..
+                APP.last_api_sample_keys)
+        end
         build_marketplace(users)
     end)
     if not ok then
@@ -507,6 +647,9 @@ local function draw_home()
     imgui.TextUnformatted("Лавок: " .. tostring(APP.last_shop_count))
     imgui.TextUnformatted("Объявлений продажи: " .. tostring(APP.last_sell_count))
     imgui.TextUnformatted("Объявлений скупки: " .. tostring(APP.last_buy_count))
+    imgui.TextUnformatted("API: HTTP " .. tostring(APP.last_api_http) ..
+        " / " .. tostring(APP.last_api_bytes) .. " байт")
+    imgui.TextUnformatted("Источник записей: " .. tostring(APP.last_api_path))
     imgui.Separator()
     if imgui.Button("Обновить рынок") then refresh_marketplace() end
     imgui.SameLine()
