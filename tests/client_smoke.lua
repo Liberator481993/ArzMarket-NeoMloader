@@ -53,7 +53,13 @@ local mock_requests = {
 local new = {
     bool = ffi.typeof("bool[1]"),
     int = ffi.typeof("int[1]"),
-    char = ffi.typeof("char")
+    char = setmetatable({}, {
+        __index = function(_, length)
+            return function(initial)
+                return ffi.new("char[" .. tostring(length) .. "]", initial or "")
+            end
+        end
+    })
 }
 
 local frame_condition, frame_draw
