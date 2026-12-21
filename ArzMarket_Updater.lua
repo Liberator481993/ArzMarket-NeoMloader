@@ -8,7 +8,6 @@
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "ArzMarket_Neo.lua"
-local MANIFEST_NAME = "update.json"
 local CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 local function log(s)
@@ -144,17 +143,12 @@ local function run_client(dir)
         log("Client not installed yet: " .. tostring(err))
         return
     end
-    local bootstrap_main = _G.main
+    -- Release clients start their own lua_thread from the top-level chunk.
+    -- Do not call a global main(): that would collide with this updater's main loop.
     local ok, run_err = pcall(chunk)
     if not ok then
         log("Client load error: " .. tostring(run_err))
         return
-    end
-    -- Most MoonLoader-style clients expose main() after their file chunk is loaded.
-    -- Call it when present; otherwise the chunk's top-level startup is sufficient.
-    if type(_G.main) == "function" and _G.main ~= bootstrap_main then
-        local main_ok, main_err = pcall(_G.main)
-        if not main_ok then log("Client main() error: " .. tostring(main_err)) end
     end
 end
 
@@ -183,8 +177,15 @@ local function check_update(dir)
     local installed = read_all(version_path)
     installed = installed and installed:gsub("%s+", "") or ""
 
-    local current_chunk = loadfile(join(dir, CLIENT_NAME))
-    if installed == manifest.version and current_chunk then
+    local client_path = join(dir, CLIENT_NAME)
+    local current_chunk = loadfile(client_path)
+    local checksum_ok, installed_hash = pcall(function()
+        local sha = require("sha256")
+        return sha.file(client_path)
+    end)
+    local same_hash = checksum_ok and type(installed_hash) == "string"
+        and string.lower(installed_hash) == string.lower(manifest.client_sha256 or "")
+    if installed == manifest.version and current_chunk and same_hash then
         log("Already up to date: " .. manifest.version)
         return true
     end
