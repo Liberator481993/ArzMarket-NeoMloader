@@ -1,0 +1,43 @@
+name: Lua release validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ArzMarket_Updater.lua"
+      - "release/**"
+      - ".github/workflows/lua-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+      - name: Parse Lua files with LuaJIT
+        run: |
+          luajit -e "assert(loadfile('ArzMarket_Updater.lua'))"
+          luajit -e "assert(loadfile('release/ArzMarket_Neo.lua'))"
+      - name: Validate release manifest and checksum
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          manifest = json.loads(pathlib.Path("release/update.json").read_text(encoding="utf-8"))
+          client = pathlib.Path("release/ArzMarket_Neo.lua").read_bytes()
+          assert manifest.get("enabled") is True
+          assert manifest.get("client_size") == len(client), "client_size mismatch"
+          digest = hashlib.sha256(client).hexdigest()
+          assert manifest.get("client_sha256") == digest, "client_sha256 mismatch"
+          assert manifest.get("client_url", "").startswith(
+              "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/"
+          )
+          print(f"Release {manifest['version']} OK: {len(client)} bytes, SHA-256 {digest}")
+          PY
