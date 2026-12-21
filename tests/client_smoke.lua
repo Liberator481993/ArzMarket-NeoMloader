@@ -187,8 +187,8 @@ raknetDeleteBitStream = function() end
 raknetBitStreamGetReadOffset = function() return (packet_read_index - 1) * 8 end
 raknetBitStreamSetReadOffset = function(_, offset) packet_read_index = math.floor(offset / 8) + 1 end
 raknetBitStreamIgnoreBits = function(_, bits)
-    assert(bits == 8, "Arizona parser should skip only the outer packet ID")
-    packet_read_index = packet_read_index + 1
+    assert(bits == 8 or bits == 128, "Arizona parser skipped an unexpected BitStream region")
+    packet_read_index = packet_read_index + math.floor(bits / 8)
 end
 raknetBitStreamReadInt8 = function()
     local value = packet_values[packet_read_index]
@@ -206,6 +206,10 @@ raknetBitStreamReadInt32 = function()
     return value
 end
 raknetBitStreamReadString = function(_, length)
+    if length == 0 then
+        packet_read_index = packet_read_index + 1
+        return ""
+    end
     assert(length == #packet_text, "Arizona CEF text length mismatch")
     packet_read_index = packet_read_index + 1
     return packet_text
@@ -336,6 +340,28 @@ body_auth_file:close()
 assert(body_auth_contents:find("SMOKE_BODY_TOKEN", 1, true), "body-only packet token was not captured")
 assert(body_auth_contents:find('"server":"44"', 1, true), "body-only packet server ID was not captured")
 
+-- Arizona packet 220 / sub-ID 10 is onArizonaLoadJs. Its JavaScript and
+-- auxiliary maybeEncoded string must also be inspected for the token bootstrap.
+local load_js_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_JS_TOKEN","server":47}`)'
+packet_text = load_js_text
+packet_values = { 220, 10 }
+for _ = 1, 16 do packet_values[#packet_values + 1] = 0 end
+packet_values[#packet_values + 1] = #load_js_text
+packet_values[#packet_values + 1] = 0
+packet_values[#packet_values + 1] = 0
+packet_values[#packet_values + 1] = 0
+packet_values[#packet_values + 1] = 47
+packet_read_index = 1
+event_handlers.onReceivePacket(220, packet_bs)
+assert(packet_read_index == 1, "LoadJs parser did not restore the shared BitStream offset")
+client.tick()
+local load_js_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(load_js_auth_file, "LoadJs game auth was not persisted")
+local load_js_auth_contents = load_js_auth_file:read("*a")
+load_js_auth_file:close()
+assert(load_js_auth_contents:find("SMOKE_JS_TOKEN", 1, true), "LoadJs token was not captured")
+assert(load_js_auth_contents:find('"server":"47"', 1, true), "LoadJs server ID was not captured")
+
 -- Some builds may route Arizona's CEF display through incoming RPC 220.
 local rpc_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_RPC_TOKEN","server":45}`)'
 packet_text = rpc_text
@@ -376,6 +402,8 @@ event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "non-CEF packet reader did not restore the shared BitStream offset")
 
 local diagnostic_log = table.concat(captured_logs, "\\n")
+assert(diagnostic_log:find("Arizona onArizonaLoadJs получен", 1, true),
+    "Arizona LoadJs event was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id + sub-ID)", 1, true),
     "packet-ID layout was not recognized")
 assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (sub-ID at offset zero))", 1, true),
