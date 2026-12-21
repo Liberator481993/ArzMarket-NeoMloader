@@ -1,12 +1,12 @@
 --[[
   Arizona Market / NeoMloader automatic updater
-  Updater version: 1.2.7
+  Updater version: 1.3.0
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
   It checks update.json on GitHub and validates both the client and this bootstrap.
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
-local UPDATER_VERSION = "1.2.7"
+local UPDATER_VERSION = "1.3.0"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -239,13 +239,14 @@ local function run_client(dir)
         log("CLIENT COMPILE ERROR: " .. tostring(err))
         return
     end
-    -- Release clients start their own lua_thread from the top-level chunk.
-    local ok, run_err = pcall(chunk)
+    -- The client returns { tick = function } which main() drives.
+    local ok, client = pcall(chunk)
     if not ok then
-        log("CLIENT START ERROR: " .. tostring(run_err))
+        log("CLIENT START ERROR: " .. tostring(client))
         return
     end
-    log("Client entrypoint executed; waiting for /crr registration.")
+    log("Client entrypoint executed.")
+    return client
 end
 
 local function install_updater(dir, manifest)
@@ -415,11 +416,25 @@ function main()
     disable_legacy_clients(dir)
     check_update(dir)
     log("Updater finished update check; launching client now.")
-    run_client(dir)
+    log("Waiting for isSampAvailable (max 60s).")
+    local waited = 0
+    while type(isSampAvailable) == "function" and not isSampAvailable() and waited < 240 do
+        wait(250)
+        waited = waited + 1
+    end
+    log(waited < 240 and "Game API ready; launching client." or "isSampAvailable timeout; launching client anyway.")
+    local client = run_client(dir)
+    local next_check = os.time() + CHECK_INTERVAL_MS / 1000
     while true do
-        wait(CHECK_INTERVAL_MS)
-        check_update(dir)
-        -- A running Lua chunk cannot safely be hot-swapped in every NeoMloader build.
-        -- The new client is loaded on the next game/script restart.
+        wait(250)
+        if type(client) == "table" and client.tick then
+            local ok, err = pcall(client.tick)
+            if not ok then log("CLIENT TICK ERROR: " .. tostring(err)); client = nil end
+        end
+        -- A new client is loaded on the next game/script restart.
+        if os.time() >= next_check then
+            next_check = os.time() + CHECK_INTERVAL_MS / 1000
+            check_update(dir)
+        end
     end
 end
