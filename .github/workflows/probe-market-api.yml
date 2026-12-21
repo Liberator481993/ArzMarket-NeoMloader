@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/arz-probe
-          BODY='{"authKey":"","authToken":"","scriptVersion":"3.57","serverId":"","authClient":""}'
+          BODY='{"authKey":"nil","authToken":"","scriptVersion":"3.57","serverId":"","authClient":"nil"}'
 
           probe() {
             local label="$1"
@@ -79,6 +79,9 @@ jobs:
           }
 
           probe selected-current 'https://api.arz.market/api/getSelectedMarketplace/-1' GET none
-          probe original-api 'https://api.arz.market/api/getMarketplace/-1' GET json
-          probe original-fallback 'https://r-api.arz.market/api/getMarketplace/-1' GET json
+          probe original-api-all 'https://api.arz.market/api/getMarketplace/-1' GET json
+          probe original-api-vc 'https://api.arz.market/api/getMarketplace/0' GET json
+          probe original-api-server1 'https://api.arz.market/api/getMarketplace/1' GET json
+          probe original-api-server2 'https://api.arz.market/api/getMarketplace/2' GET json
+          probe original-fallback-all 'https://r-api.arz.market/api/getMarketplace/-1' GET json
           probe vercel-fallback 'https://arz-market.vercel.app/api/getArizonaMarkets' GET none
