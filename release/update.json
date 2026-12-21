@@ -3,10 +3,10 @@
   "version": "0.1.5",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 23995,
-  "client_sha256": "205e518b175e298f9d918ac7ee8340f06e5f3e6d8cd779bf83338b7d59afe912",
+  "client_sha256": "36ac908c6aae9149994033d0d513a336ddf253a01d75827a4b10158648edb949",
   "changelog": "Client 0.1.5: unified persistent diagnostics in LogArz.txt; no clipboard calls.",
   "updater_version": "1.2.5",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
   "updater_size": 14407,
-  "updater_sha256": "3a4dce5ea9f172bd606e3c3d2ff0ce577be02f5fafac8d50b4ad94d2f819ca94"
+  "updater_sha256": "73ea370186a3629f6b5d0835eb610e92350f4c1dab7f6288798cdff96fed1b0e"
 }
