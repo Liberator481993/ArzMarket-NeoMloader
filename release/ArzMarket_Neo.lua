@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.15"
+local SCRIPT_VERSION = "0.1.16"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -55,7 +55,9 @@ local APP = {
     packet_id_samples = {},
     arizona_packet_count = 0,
     cef_display_count = 0,
-    packet_text_seen = false
+    packet_text_seen = false,
+    packet_hook_installed = false,
+    commands_registered = false
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -91,6 +93,8 @@ local function build_diagnostic_report()
         "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
         "RakLua module: " .. (RAKLUA_OK and "loaded" or ("unavailable: " .. RAKLUA_ERROR)),
+        "Packet hook installed: " .. tostring(APP.packet_hook_installed),
+        "Chat commands registered: " .. tostring(APP.commands_registered),
         "onReceivePacket callbacks: " .. tostring(APP.packet_callback_count),
         "onReceivePacket sample IDs: " .. tostring(table.concat(APP.packet_id_samples, ", ")),
         "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
@@ -274,6 +278,7 @@ local function redact_packet_sample(payload)
 end
 
 local function install_game_token_capture()
+    if APP.packet_hook_installed then return true end
     if not RAKLUA_OK then
         log("Перехват пакетов недоступен: не загрузился NeoMloader RakLua bridge: " .. RAKLUA_ERROR)
         return false
@@ -372,6 +377,7 @@ local function install_game_token_capture()
         log("Не удалось подключить onReceivePacket: " .. tostring(err))
         return false
     end
+    APP.packet_hook_installed = true
     log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
     return true
 end
@@ -985,24 +991,60 @@ imgui.OnFrame(
 )
 
 load_game_auth()
-install_game_token_capture()
 
--- Без lua_thread: на NeoMloader созданный поток не запускался.
--- Команды регистрируются сразу, сеть обслуживает tick() из main() загрузчика.
+-- Install the packet hook immediately, before waiting for the SA-MP API.
+-- Arizona may emit the one-shot CEF setToken event during initial connection.
+local packet_hook_ready = install_game_token_capture()
+local next_hook_retry = os.time() + 2
+
 local function toggle_menu()
     APP.open[0] = not APP.open[0]
     log("Menu open=" .. tostring(APP.open[0]))
     if APP.open[0] and not APP.ready then refresh_marketplace() end
 end
 
-for name, fn in pairs({ crr = toggle_menu, arzmarket = toggle_menu, arzrefresh = refresh_marketplace }) do
-    local ok, err = pcall(sampRegisterChatCommand, name, fn)
-    log("Register /" .. name .. ": " .. (ok and "OK" or tostring(err)))
+local function register_commands()
+    if APP.commands_registered then return true end
+    if type(sampRegisterChatCommand) ~= "function" then return false end
+    local definitions = {
+        { "crr", toggle_menu },
+        { "arzmarket", toggle_menu },
+        { "arzrefresh", refresh_marketplace }
+    }
+    local all_ok = true
+    for _, entry in ipairs(definitions) do
+        local ok, err = pcall(sampRegisterChatCommand, entry[1], entry[2])
+        log("Register /" .. entry[1] .. ": " .. (ok and "OK" or tostring(err)))
+        if not ok then all_ok = false end
+    end
+    APP.commands_registered = all_ok
+    return all_ok
 end
 
+-- Some loaders expose chat functions only after the game API is ready.
+register_commands()
+
 local next_auto = os.time() + 300
+local next_lock_touch = 0
+local lock_path = join_path(BASE_DIR, "ArzMarket_Neo.active")
+local function touch_client_lock()
+    if os.time() < next_lock_touch then return end
+    next_lock_touch = os.time() + 2
+    pcall(function()
+        local f = io.open(lock_path, "wb")
+        if f then f:write(tostring(os.time())); f:close() end
+    end)
+end
+touch_client_lock()
+
 return {
     tick = function()
+        touch_client_lock()
+        if not packet_hook_ready and os.time() >= next_hook_retry then
+            next_hook_retry = os.time() + 5
+            packet_hook_ready = install_game_token_capture()
+        end
+        if not APP.commands_registered then register_commands() end
         if os.time() >= next_auto then
             next_auto = os.time() + 300
             if APP.ready or APP.error ~= "" then refresh_marketplace() end
