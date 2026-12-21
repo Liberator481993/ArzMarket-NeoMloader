@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.10"
+local SCRIPT_VERSION = "0.1.11"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -239,6 +239,27 @@ local function load_game_auth()
     end
 end
 
+local function redact_packet_sample(payload)
+    local safe = tostring(payload or "")
+    local redacted = 0
+    local sensitive_fields = {
+        "token", "authToken", "authKey", "authClient",
+        "password", "secret", "authorization", "cookie"
+    }
+    for _, key in ipairs(sensitive_fields) do
+        local count
+        safe, count = safe:gsub('("' .. key .. '"%s*:%s*")[^"]*(")', '%1[REDACTED]%2')
+        redacted = redacted + count
+    end
+    local count
+    safe, count = safe:gsub('(setToken%s*%(%s*")[^"]*(")', '%1[REDACTED]%2')
+    redacted = redacted + count
+    safe = safe:gsub("[%c]", " ")
+    if redacted == 0 then return nil end
+    if #safe > 360 then safe = safe:sub(1, 360) .. " [truncated]" end
+    return safe
+end
+
 local function install_game_token_capture()
     local ok, sampev = pcall(require, "samp.events")
     if not ok or type(sampev) ~= "table" or type(sampev.INTERFACE) ~= "table"
@@ -273,16 +294,22 @@ local function install_game_token_capture()
                 else
                     payload = raknetBitStreamReadString(bs, length) or ""
                 end
-                if not APP.packet_text_seen then
+                local has_event = payload:find("event.api.setToken", 1, true) ~= nil
+                if has_event and not APP.packet_text_seen then
                     APP.packet_text_seen = true
-                    local has_event = payload:find("event.api.setToken", 1, true) ~= nil
                     local has_token_key = payload:find('"token"', 1, true) ~= nil
                     local has_server_key = payload:find('"server"', 1, true) ~= nil
                     log("packet_text probe: bytes=" .. tostring(#payload) ..
                         "; compressed=" .. tostring(compressed ~= 0) ..
-                        "; setToken_event=" .. tostring(has_event) ..
+                        "; setToken_event=true" ..
                         "; token_field=" .. tostring(has_token_key) ..
                         "; server_field=" .. tostring(has_server_key))
+                    local safe_sample = redact_packet_sample(payload)
+                    if safe_sample then
+                        log("packet_text safe sample: " .. safe_sample)
+                    else
+                        log("packet_text safe sample suppressed: token value was not safely recognized")
+                    end
                 end
                 return payload
             end)
