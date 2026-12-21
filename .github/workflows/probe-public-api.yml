@@ -11,19 +11,43 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe public read-only endpoints
+      - name: Diagnose transport and probe public read-only endpoints
         shell: bash
         run: |
-          set -euo pipefail
+          set +e
           mkdir -p /tmp/probe
+          echo "=== PROXY CONFIG (credentials redacted) ==="
+          python3 - <<'PY'
+          import os, urllib.parse
+          for k,v in os.environ.items():
+              if 'proxy' in k.lower():
+                  try:
+                      u=urllib.parse.urlsplit(v)
+                      print(k, 'scheme='+str(u.scheme), 'host='+str(u.hostname), 'port='+str(u.port))
+                  except Exception:
+                      print(k, 'is_set=true')
+          PY
           probe() {
-            name="$1"; url="$2"
-            code=$(curl -sS -L --max-time 40 -o "/tmp/probe/$name.json" -w '%{http_code}' "$url" || true)
-            bytes=$(wc -c < "/tmp/probe/$name.json" 2>/dev/null || echo 0)
-            echo "ENDPOINT=$name HTTP=$code BYTES=$bytes"
-            python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); print("ROOT",type(d).__name__); print("KEYS",sorted(d)[:35] if isinstance(d,dict) else "-"); print("SERVERS",len(d.get("servers",[])) if isinstance(d,dict) else "-"); print("LISTINGS",len(d.get("listings",[])) if isinstance(d,dict) else "-"); a=d.get("listings",[]) if isinstance(d,dict) else []; print("LISTING_FIELDS",sorted(a[0]) if a and isinstance(a[0],dict) else "-")' "/tmp/probe/$name.json" || echo JSON_PARSE_FAILED
+            name="$1"; url="$2"; mode="$3"
+            echo "=== $name ($mode) ==="
+            if [ "$mode" = direct ]; then
+              curl --noproxy '*' -sS -L --connect-timeout 12 --max-time 35 -v "$url" -o "/tmp/probe/$name.json" 2>"/tmp/probe/$name.err"
+            else
+              curl -sS -L --connect-timeout 12 --max-time 35 -v "$url" -o "/tmp/probe/$name.json" 2>"/tmp/probe/$name.err"
+            fi
+            rc=$?
+            echo "CURL_EXIT=$rc"
+            if [ -f "/tmp/probe/$name.json" ]; then
+              echo "BYTES=$(wc -c < "/tmp/probe/$name.json")"
+              head -c 700 "/tmp/probe/$name.json"; echo
+            fi
+            grep -Ei 'Connected to|CONNECT |HTTP/|SSL connection|TLS|wrong version|proxy|issuer|certificate' "/tmp/probe/$name.err" | tail -18 || true
           }
-          probe servers 'https://api.arizonamarket.fun/servers'
-          probe scheme 'https://api.arizonamarket.fun/scheme'
-          probe vicecity 'https://api.arizonamarket.fun/market?server=0&side=sell'
-          probe phoenix 'https://api.arizonamarket.fun/market?server=1&side=sell'
+          for mode in env direct; do
+            probe "servers_$mode" 'https://api.arizonamarket.fun/servers' "$mode"
+            probe "scheme_$mode" 'https://api.arizonamarket.fun/scheme' "$mode"
+          done
+          echo "=== ALTERNATE HOST CHECK ==="
+          probe "docs_https" 'https://arizonamarket.fun/dev/api' env
+          probe "docs_http" 'http://api.arizonamarket.fun/servers' env
+          echo "=== END ==="
