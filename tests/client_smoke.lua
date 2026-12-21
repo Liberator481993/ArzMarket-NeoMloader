@@ -185,8 +185,12 @@ thisScript = function()
 end
 
 local commands = {}
-sampRegisterChatCommand = function(name, callback) commands[name] = callback end
-isSampAvailable = function() return true end
+local samp_api_ready = false
+sampRegisterChatCommand = function(name, callback)
+    assert(samp_api_ready, "chat command API must not be used before SA-MP readiness")
+    commands[name] = callback
+end
+isSampAvailable = function() return samp_api_ready end
 
 local wait_used = false
 wait = function()
@@ -212,20 +216,21 @@ local client = chunk()
 assert(type(client) == "table" and type(client.tick) == "function", "client tick entrypoint missing")
 assert(raklua_load_count == 1, "client did not initialize the NeoMloader RakLua bridge")
 
-assert(type(commands.crr) == "function", "/crr was not registered")
-assert(type(commands.arzmarket) == "function", "/arzmarket alias was not registered")
-assert(type(commands.arzrefresh) == "function", "/arzrefresh was not registered")
+assert(next(commands) == nil, "commands should wait until the game API is ready")
 assert(type(frame_condition) == "function" and type(frame_draw) == "function", "mimgui OnFrame was not registered")
 
-commands.crr()
-assert(frame_condition() == true, "menu did not open")
-
--- Simulate Arizona packet 220 with sub-ID 17 (onArizonaDisplay).
+-- Simulate the one-shot Arizona CEF auth event before SA-MP chat commands exist.
 assert(type(event_handlers.onReceivePacket) == "function",
     "Arizona onReceivePacket handler was not registered")
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "packet reader did not restore the shared BitStream offset")
+samp_api_ready = true
 client.tick()
+assert(type(commands.crr) == "function", "/crr was not registered after SA-MP readiness")
+assert(type(commands.arzmarket) == "function", "/arzmarket alias was not registered")
+assert(type(commands.arzrefresh) == "function", "/arzrefresh was not registered")
+commands.crr()
+assert(frame_condition() == true, "menu did not open")
 
 -- A second packet exercises Arizona's encoded-string branch and auth refresh.
 packet_text = compressed_packet_text
