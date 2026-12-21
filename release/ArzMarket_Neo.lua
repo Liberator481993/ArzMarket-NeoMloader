@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.14"
+local SCRIPT_VERSION = "0.1.15"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -13,6 +13,11 @@ local imgui = require("mimgui")
 local ffi = require("ffi")
 local requests = require("requests")
 local json = require("cjson")
+
+-- NeoMloader exposes low-level RakNet events through its RakLua bridge.
+-- Loading this module replaces addEventHandler for packet/RPC events.
+local RAKLUA_OK, RAKLUA_MODULE = pcall(require, "RakLua")
+local RAKLUA_ERROR = RAKLUA_OK and "" or tostring(RAKLUA_MODULE)
 
 local APP = {
     open = imgui.new.bool(false),
@@ -85,6 +90,7 @@ local function build_diagnostic_report()
         "API records: " .. tostring(APP.last_api_records),
         "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
+        "RakLua module: " .. (RAKLUA_OK and "loaded" or ("unavailable: " .. RAKLUA_ERROR)),
         "onReceivePacket callbacks: " .. tostring(APP.packet_callback_count),
         "onReceivePacket sample IDs: " .. tostring(table.concat(APP.packet_id_samples, ", ")),
         "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
@@ -268,6 +274,10 @@ local function redact_packet_sample(payload)
 end
 
 local function install_game_token_capture()
+    if not RAKLUA_OK then
+        log("Перехват пакетов недоступен: не загрузился NeoMloader RakLua bridge: " .. RAKLUA_ERROR)
+        return false
+    end
     if type(addEventHandler) ~= "function" then
         log("Перехват игрового API-токена недоступен: addEventHandler")
         return false
