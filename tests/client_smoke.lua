@@ -166,6 +166,16 @@ local packet_read_index = 1
 local packet_values = { 220, 17, 42, #packet_text, 0 }
 local packet_bs = {}
 local event_handlers = {}
+local cef_emulations = {}
+raknetNewBitStream = function() return {} end
+raknetBitStreamWriteInt8 = function(bs, value) bs[#bs + 1] = value end
+raknetBitStreamWriteInt16 = function(bs, value) bs[#bs + 1] = value end
+raknetBitStreamWriteInt32 = function(bs, value) bs[#bs + 1] = value end
+raknetBitStreamWriteString = function(bs, value) bs[#bs + 1] = value end
+raknetEmulPacketReceiveBitStream = function(id, bs)
+    cef_emulations[#cef_emulations + 1] = { id = id, data = bs }
+end
+raknetDeleteBitStream = function() end
 raknetBitStreamGetReadOffset = function() return (packet_read_index - 1) * 8 end
 raknetBitStreamSetReadOffset = function(_, offset) packet_read_index = math.floor(offset / 8) + 1 end
 raknetBitStreamIgnoreBits = function(_, bits)
@@ -256,6 +266,16 @@ assert(frame_condition() == true, "menu did not open")
 -- The original marketplace flow asks the user to get a key from the Telegram/VK bot.
 click_target = "Аккаунт"
 frame_draw()
+click_target = "Открыть Telegram-бота"
+frame_draw()
+assert(#cef_emulations == 1 and cef_emulations[1].id == 220,
+    "Telegram auth link was not opened through Arizona CEF")
+assert(cef_emulations[1].data[#cef_emulations[1].data]:find("https://t.me/ArzMarketManager_bot", 1, true),
+    "Telegram bot URL missing from CEF request")
+click_target = "Открыть VK"
+frame_draw()
+assert(#cef_emulations == 2 and cef_emulations[2].id == 220,
+    "VK auth link was not opened through Arizona CEF")
 click_target = "Проверить ключ"
 frame_draw()
 assert(request_count.auth == 1, "marketplace key check endpoint was not called")
