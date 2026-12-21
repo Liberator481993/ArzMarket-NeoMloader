@@ -322,6 +322,7 @@ packet_values = { 17, 44, #body_only_text, 0, body_only_text }
 packet_read_index = 3
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 3, "body-only packet parser did not restore the shared BitStream offset")
+client.tick()
 local body_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
 assert(body_auth_file, "body-only game auth was not persisted")
 local body_auth_contents = body_auth_file:read("*a")
