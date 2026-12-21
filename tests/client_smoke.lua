@@ -307,6 +307,7 @@ packet_values = { 220, 17, 43, #compressed_packet_text, 1 }
 packet_read_index = 4
 event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 4, "compressed packet reader did not restore the shared BitStream offset")
+client.tick()
 local auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
 assert(auth_file, "captured game auth was not persisted")
 local auth_contents = auth_file:read("*a")
