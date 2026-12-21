@@ -122,9 +122,6 @@ local mock_imgui = {
     InputInt = function() return false end
 }
 
-local mock_sampev = { INTERFACE = { INCOMING_PACKETS = {}, INCOMING_RPCS = {} } }
-package.loaded["samp.events"] = mock_sampev
-package.preload["samp.events"] = function() return mock_sampev end
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
@@ -140,35 +137,38 @@ print = function(...)
 end
 
 local packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_GAME_TOKEN","server":42}`)'
-local packet_reads = { 17, #packet_text, 0 }
-local packet_read_index = 0
-local packet_id_skipped = false
-local packet_payload_skip_seen = false
-raknetBitStreamReadInt8 = function()
-    assert(packet_id_skipped, "packet ID was not skipped before custom reader")
+local packet_read_index = 1
+local packet_values = { 220, 17, 42, #packet_text, 0 }
+local packet_bs = {}
+local event_handlers = {}
+raknetBitStreamGetReadOffset = function() return (packet_read_index - 1) * 8 end
+raknetBitStreamSetReadOffset = function(_, offset) packet_read_index = math.floor(offset / 8) + 1 end
+raknetBitStreamIgnoreBits = function(_, bits)
+    assert(bits == 8, "Arizona parser should skip only the outer packet ID")
     packet_read_index = packet_read_index + 1
-    return packet_reads[packet_read_index]
+end
+raknetBitStreamReadInt8 = function()
+    local value = packet_values[packet_read_index]
+    packet_read_index = packet_read_index + 1
+    return value
 end
 raknetBitStreamReadInt16 = function()
-    assert(packet_id_skipped, "packet ID was not skipped before custom reader")
+    local value = packet_values[packet_read_index]
     packet_read_index = packet_read_index + 1
-    return packet_reads[packet_read_index]
+    return value
 end
-raknetBitStreamIgnoreBits = function(_, bits)
-    if bits == 8 then
-        packet_id_skipped = true
-    elseif bits == 32 then
-        assert(packet_id_skipped, "CEF payload offset was applied before packet ID skip")
-        packet_payload_skip_seen = true
-    end
+raknetBitStreamReadInt32 = function()
+    local value = packet_values[packet_read_index]
+    packet_read_index = packet_read_index + 1
+    return value
 end
 raknetBitStreamReadString = function(_, length)
-    assert(packet_id_skipped, "packet ID was not skipped")
-    assert(packet_payload_skip_seen, "CEF payload header was not skipped")
-    assert(length == #packet_text, "CEF packet length mismatch")
+    assert(length == #packet_text, "Arizona CEF text length mismatch")
+    packet_read_index = packet_read_index + 1
     return packet_text
 end
 raknetBitStreamDecodeString = function() error("compressed branch not expected in smoke test") end
+addEventHandler = function(name, callback) event_handlers[name] = callback end
 
 thisScript = function()
     return { path = test_dir .. "/lib/ArzMarket_Neo.lua", filename = "ArzMarket_Neo.lua" }
@@ -209,23 +209,11 @@ assert(type(frame_condition) == "function" and type(frame_draw) == "function", "
 commands.crr()
 assert(frame_condition() == true, "menu did not open")
 
--- Simulate packet 220 / event.api.setToken via NeoMloader's samp.events reader.
-local packet_entry = mock_sampev.INTERFACE.INCOMING_PACKETS[220]
-assert(type(packet_entry) == "table" and type(packet_entry[2]) == "function",
-    "CEF token packet 220 handler was not registered")
-local rpc_entry = mock_sampev.INTERFACE.INCOMING_RPCS[220]
-assert(type(rpc_entry) == "table" and type(rpc_entry[2]) == "function",
-    "CEF token RPC 220 handler was not registered")
--- Mirror samp.events.core.process_packet(): incoming packet readers start
--- after the packet ID byte has been skipped by an 8-bit offset.
-local packet_bs = {}
-raknetBitStreamIgnoreBits(packet_bs, 8)
-local packet_args = packet_entry[2](packet_bs)
-assert(type(packet_args) == "table" and type(packet_args[1]) == "string",
-    "CEF token packet reader failed")
-assert(packet_id_skipped and packet_payload_skip_seen,
-    "incoming packet offset sequence did not match samp.events")
-mock_sampev.onArzMarketTokenPacket(packet_args[1])
+-- Simulate Arizona packet 220 with sub-ID 17 (onArizonaDisplay).
+assert(type(event_handlers.onReceivePacket) == "function",
+    "Arizona onReceivePacket handler was not registered")
+event_handlers.onReceivePacket(220, packet_bs)
+assert(packet_read_index == 1, "packet reader did not restore the shared BitStream offset")
 client.tick()
 
 local diagnostic_log = table.concat(captured_logs, "\\n")
