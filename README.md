@@ -18,7 +18,7 @@ Then start Arizona Mobile with NeoMloader. The updater fetches the published cli
 - /arzmarket — alternate menu command.
 - /arzrefresh — refresh marketplace data.
 
-The current 0.1.1 beta is a read-only live marketplace browser:
+The current 0.1.2 beta is a read-only live marketplace browser:
 - separate Sale and Buy lists;
 - item names from the Arizona item ID map;
 - price, quantity, player, server, lavka UID and status;
@@ -26,6 +26,7 @@ The current 0.1.1 beta is a read-only live marketplace browser:
 - search and server filters;
 - price sorting;
 - automatic marketplace refresh (about every 5 minutes);
+- HTTPS-only requests (the client refuses an insecure HTTP fallback);
 - item-name map refresh (about every 24 hours).
 
 Purchase / sale execution, premium authentication, and private marketplace account flows are not enabled. Their original runtime calls and authentication flow have not yet been confirmed for NeoMloader. The client does not ask for or collect passwords, Telegram codes, or VK credentials.
@@ -55,7 +56,7 @@ Target environment: Arizona Mobile 17.9.8 (1798), Android arm64, NeoMloader.
 
 The original 3.57 package contains LuaJIT bytecode and desktop-only dependencies. The previous Android prototype also crashed at AddImageRounded because its texture parameter type did not match the Android mimgui binding. The new client deliberately avoids texture/image calls.
 
-GitHub Actions has passed LuaJIT syntax checks for the updater and client, and verified the release size and SHA-256 values. This is not a substitute for testing inside the user's exact NeoMloader runtime; the first in-game run is still the compatibility check.
+GitHub Actions has passed LuaJIT syntax checks for the updater and client, run the mocked marketplace UI smoke test (one sale, one buy offer and one lavka), and verified the release size and SHA-256 values. This is not a substitute for testing inside the user's exact NeoMloader runtime; the first in-game run is still the compatibility check.
 
 Marketplace feed format was implemented using the publicly observable api.arz.market/api/getSelectedMarketplace/-1 feed fields and an independently published parser in GloryWater/arizona-lavka. That third-party project is a technical reference, not an official Arizona Market API specification.
 
