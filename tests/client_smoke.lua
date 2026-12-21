@@ -332,6 +332,10 @@ event_handlers.onReceivePacket(220, packet_bs)
 assert(packet_read_index == 1, "non-CEF packet reader did not restore the shared BitStream offset")
 
 local diagnostic_log = table.concat(captured_logs, "\\n")
+assert(diagnostic_log:find("Arizona onArizonaDisplay получен (packet-id + sub-ID)", 1, true),
+    "packet-ID layout was not recognized")
+assert(diagnostic_log:find("Arizona onArizonaDisplay получен (body-only (sub-ID at offset zero))", 1, true),
+    "body-only layout was not recognized")
 assert(diagnostic_log:find("packet_text safe sample:", 1, true),
     "sanitized packet_text sample was not logged")
 assert(diagnostic_log:find('"token":"[REDACTED]"', 1, true),
