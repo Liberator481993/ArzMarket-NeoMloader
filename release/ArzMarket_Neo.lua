@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.5"
+local SCRIPT_VERSION = "0.1.7"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -68,7 +68,7 @@ local function build_diagnostic_report()
         "EVENT LOG:"
     }
     for i = 1, #APP.logs do lines[#lines + 1] = APP.logs[i] end
-    return table.concat(lines, "\\n")
+    return table.concat(lines, "\n")
 end
 
 local function copy_diagnostic_report()
@@ -80,6 +80,15 @@ local function copy_diagnostic_report()
     f:write("\n========== END REPORT ==========\n")
     f:close()
     log("Диагностический отчёт добавлен в LogArz.txt")
+end
+
+local function lower(s)
+    return (string.lower(s):gsub("\208([\129\144-\175])", function(ch)
+        local b = ch:byte()
+        if b == 129 then return "\209\145" end
+        if b < 160 then return "\208" .. string.char(b + 32) end
+        return "\209" .. string.char(b - 32)
+    end))
 end
 
 local function safe_number(value, fallback)
@@ -314,6 +323,7 @@ local function build_marketplace(users)
     end)
     table.sort(shops, function(a, b) return a.total > b.total end)
 
+    APP.data_version = (APP.data_version or 0) + 1
     APP.users = users
     APP.offers = offers
     APP.shops = shops
@@ -342,46 +352,41 @@ local function refresh_marketplace()
     APP.status = "Загрузка данных..."
     log("Запрос marketplace API")
 
-    if type(lua_thread) ~= "table" or type(lua_thread.create) ~= "function" then
-        APP.loading = false
-        APP.status = "Ошибка потока"
-        APP.error = "lua_thread.create недоступен"
-        log(APP.error)
-        return
-    end
+    APP.pending = true
+end
 
-    lua_thread.create(function()
-        local ok, result = pcall(function()
-            load_items()
-            local raw = http_get(MARKET_API, 35)
-            local decoded = decode_json(raw, "marketplace")
-            local users = normalize_users(decoded)
-            if not users then error("неизвестный формат ответа") end
-            build_marketplace(users)
-        end)
-
-        if not ok then
-            APP.error = tostring(result)
-            APP.status = "Ошибка загрузки"
-            log("Marketplace: " .. APP.error)
-        end
-        APP.loading = false
+local function run_refresh()
+    APP.pending = false
+    local ok, result = pcall(function()
+        load_items()
+        local raw = http_get(MARKET_API, 35)
+        local users = normalize_users(decode_json(raw, "marketplace"))
+        if not users then error("неизвестный формат ответа") end
+        build_marketplace(users)
     end)
+    if not ok then
+        APP.error = tostring(result)
+        APP.status = "Ошибка загрузки"
+        log("Marketplace: " .. APP.error)
+    end
+    APP.loading = false
 end
 
 local function filtered_offers(kind)
     local result = {}
-    local query = string.lower(ffi.string(APP.search))
+    local query = lower(ffi.string(APP.search))
     local server = tonumber(APP.server[0]) or -1
     if server < -1 then server = -1 end
-    if server > 32 then server = 32 end
     APP.server[0] = server
+    local key = table.concat({ kind, query, server, tostring(APP.sort_desc), APP.data_version or 0 }, "|")
+    if APP.offer_key == key then return APP.offer_cache end
 
     for _, offer in ipairs(APP.offers) do
         local kind_ok = kind == "all" or offer.kind == kind
         local server_ok = server == -1 or offer.server == server
-        local needle = string.lower(offer.name .. " " .. offer.username .. " " ..
+        offer.needle = offer.needle or lower(offer.name .. " " .. offer.username .. " " ..
             tostring(offer.item_id) .. " " .. tostring(offer.uid))
+        local needle = offer.needle
         local search_ok = query == "" or needle:find(query, 1, true) ~= nil
         if kind_ok and server_ok and search_ok then
             result[#result + 1] = offer
@@ -392,20 +397,25 @@ local function filtered_offers(kind)
         if APP.sort_desc then return a.price > b.price end
         return a.price < b.price
     end)
+    APP.offer_key, APP.offer_cache = key, result
     return result
 end
 
 local function filtered_shops()
     local result = {}
     local server = tonumber(APP.server[0]) or -1
-    local query = string.lower(ffi.string(APP.search))
+    local query = lower(ffi.string(APP.search))
+    local key = table.concat({ query, server, APP.data_version or 0 }, "|")
+    if APP.shop_key == key then return APP.shop_cache end
     for _, shop in ipairs(APP.shops) do
         local server_ok = server == -1 or shop.server == server
-        local haystack = string.lower(shop.username .. " " .. shop.uid .. " " .. tostring(shop.server))
+        shop.needle = shop.needle or lower(shop.username .. " " .. shop.uid .. " " .. tostring(shop.server))
+        local haystack = shop.needle
         if server_ok and (query == "" or haystack:find(query, 1, true)) then
             result[#result + 1] = shop
         end
     end
+    APP.shop_key, APP.shop_cache = key, result
     return result
 end
 
@@ -454,13 +464,15 @@ end
 local function draw_shops()
     local list = filtered_shops()
     imgui.TextUnformatted("Найдено лавок: " .. tostring(#list))
+    if #list > 50 then imgui.TextUnformatted("Показаны первые 50, уточни поиск.") end
     if imgui.Button("Обновить") then refresh_marketplace() end
     imgui.Separator()
     imgui.BeginChild("##arz_shops", imgui.ImVec2(0, 0), false)
     if #list == 0 then
         imgui.TextUnformatted(APP.ready and "Лавок по фильтру нет." or "Сначала загрузи данные.")
     else
-        for _, shop in ipairs(list) do
+        for i = 1, math.min(50, #list) do
+            local shop = list[i]
             imgui.TextUnformatted("#" .. shop.uid .. "  •  " .. shop.username)
             imgui.TextUnformatted("Сервер " .. tostring(shop.server) .. "  |  Продажа: " ..
                 tostring(shop.sell_count) .. "  |  Скупка: " .. tostring(shop.buy_count))
@@ -471,10 +483,9 @@ local function draw_shops()
 end
 
 local function draw_settings()
-    imgui.TextUnformatted("Фильтр сервера (−1 = все сервера, 0–32 = выбранный сервер)")
+    imgui.TextUnformatted("Фильтр сервера (−1 = все сервера, номер = выбранный сервер)")
     imgui.InputInt("ID сервера", APP.server)
     if APP.server[0] < -1 then APP.server[0] = -1 end
-    if APP.server[0] > 32 then APP.server[0] = 32 end
     imgui.Separator()
     imgui.TextUnformatted("Обновление данных")
     if imgui.Button("Загрузить / обновить marketplace") then refresh_marketplace() end
@@ -568,48 +579,26 @@ imgui.OnFrame(
     end
 )
 
-local function start_runtime()
-    log("Entrypoint reached; lua_thread type=" .. type(lua_thread) ..
-        ", sampRegisterChatCommand type=" .. type(sampRegisterChatCommand) ..
-        ", isSampAvailable type=" .. type(isSampAvailable))
-    if type(lua_thread) ~= "table" or type(lua_thread.create) ~= "function" then
-        log("Критическая ошибка: lua_thread.create недоступен")
-        return
-    end
-
-    lua_thread.create(function()
-        log("Runtime thread started; waiting for SA-MP.")
-        while type(isSampAvailable) == "function" and not isSampAvailable() do
-            wait(250)
-        end
-        log("SA-MP wait finished; registration API type=" .. type(sampRegisterChatCommand))
-
-        if type(sampRegisterChatCommand) ~= "function" then
-            log("sampRegisterChatCommand недоступен")
-            return
-        end
-
-        local function toggle_menu()
-            APP.open[0] = not APP.open[0]
-            if APP.open[0] and not APP.ready then refresh_marketplace() end
-        end
-        local reg_ok, reg_err = pcall(sampRegisterChatCommand, "crr", toggle_menu)
-        if not reg_ok then log("Register /crr failed: " .. tostring(reg_err)); return end
-        local alias_ok, alias_err = pcall(sampRegisterChatCommand, "arzmarket", toggle_menu)
-        if not alias_ok then log("Register /arzmarket failed: " .. tostring(alias_err)) end
-        local refresh_ok, refresh_err = pcall(sampRegisterChatCommand, "arzrefresh", function()
-            refresh_marketplace()
-        end)
-        if not refresh_ok then log("Register /arzrefresh failed: " .. tostring(refresh_err)) end
-
-        log("Клиент " .. SCRIPT_VERSION .. " запущен. Команды: /crr, /arzmarket, /arzrefresh")
-        refresh_marketplace()
-
-        while true do
-            wait(300000)
-            if not APP.loading then refresh_marketplace() end
-        end
-    end)
+-- Без lua_thread: на NeoMloader созданный поток не запускался.
+-- Команды регистрируются сразу, сеть обслуживает tick() из main() загрузчика.
+local function toggle_menu()
+    APP.open[0] = not APP.open[0]
+    log("Menu open=" .. tostring(APP.open[0]))
+    if APP.open[0] and not APP.ready then refresh_marketplace() end
 end
 
-start_runtime()
+for name, fn in pairs({ crr = toggle_menu, arzmarket = toggle_menu, arzrefresh = refresh_marketplace }) do
+    local ok, err = pcall(sampRegisterChatCommand, name, fn)
+    log("Register /" .. name .. ": " .. (ok and "OK" or tostring(err)))
+end
+
+local next_auto = os.time() + 300
+return {
+    tick = function()
+        if os.time() >= next_auto then
+            next_auto = os.time() + 300
+            if APP.ready or APP.error ~= "" then refresh_marketplace() end
+        end
+        if APP.pending then run_refresh() end
+    end
+}
