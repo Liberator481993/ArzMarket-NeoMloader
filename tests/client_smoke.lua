@@ -132,16 +132,29 @@ package.preload["cjson"] = function() return mock_json end
 local packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_GAME_TOKEN","server":42}`)'
 local packet_reads = { 17, #packet_text, 0 }
 local packet_read_index = 0
+local packet_id_skipped = false
+local packet_payload_skip_seen = false
 raknetBitStreamReadInt8 = function()
+    assert(packet_id_skipped, "packet ID was not skipped before custom reader")
     packet_read_index = packet_read_index + 1
     return packet_reads[packet_read_index]
 end
 raknetBitStreamReadInt16 = function()
+    assert(packet_id_skipped, "packet ID was not skipped before custom reader")
     packet_read_index = packet_read_index + 1
     return packet_reads[packet_read_index]
 end
-raknetBitStreamIgnoreBits = function() end
+raknetBitStreamIgnoreBits = function(_, bits)
+    if bits == 8 then
+        packet_id_skipped = true
+    elseif bits == 32 then
+        assert(packet_id_skipped, "CEF payload offset was applied before packet ID skip")
+        packet_payload_skip_seen = true
+    end
+end
 raknetBitStreamReadString = function(_, length)
+    assert(packet_id_skipped, "packet ID was not skipped")
+    assert(packet_payload_skip_seen, "CEF payload header was not skipped")
     assert(length == #packet_text, "CEF packet length mismatch")
     return packet_text
 end
@@ -190,9 +203,15 @@ assert(frame_condition() == true, "menu did not open")
 local packet_entry = mock_sampev.INTERFACE.INCOMING_PACKETS[220]
 assert(type(packet_entry) == "table" and type(packet_entry[2]) == "function",
     "CEF token packet 220 handler was not registered")
-local packet_args = packet_entry[2]({})
+-- Mirror samp.events.core.process_packet(): incoming packet readers start
+-- after the packet ID byte has been skipped by an 8-bit offset.
+local packet_bs = {}
+raknetBitStreamIgnoreBits(packet_bs, 8)
+local packet_args = packet_entry[2](packet_bs)
 assert(type(packet_args) == "table" and type(packet_args[1]) == "string",
     "CEF token packet reader failed")
+assert(packet_id_skipped and packet_payload_skip_seen,
+    "incoming packet offset sequence did not match samp.events")
 mock_sampev.onArzMarketTokenPacket(packet_args[1])
 client.tick()
 
