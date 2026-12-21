@@ -347,7 +347,7 @@ local function announce_updater_version(dir)
         return
     end
 
-    write_all(marker_path, UPDATER_VERSION .. "\\n")
+    write_all(marker_path, UPDATER_VERSION .. "\n")
     log("Updater version announcement sent: " .. UPDATER_VERSION)
 end
 
