@@ -25,7 +25,7 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.18 (updater 1.3.3)
+## Current release: 0.1.19 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
 
