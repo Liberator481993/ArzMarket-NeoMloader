@@ -18,7 +18,7 @@ Then start Arizona Mobile with NeoMloader. The updater fetches the published cli
 - /arzmarket — alternate menu command.
 - /arzrefresh — refresh marketplace data.
 
-The current 0.1.2 beta is a read-only live marketplace browser:
+The current 0.1.3 beta is a read-only live marketplace browser:
 - separate Sale and Buy lists;
 - item names from the Arizona item ID map;
 - price, quantity, player, server, lavka UID and status;
@@ -27,9 +27,15 @@ The current 0.1.2 beta is a read-only live marketplace browser:
 - price sorting;
 - automatic marketplace refresh (about every 5 minutes);
 - HTTPS-only requests (the client refuses an insecure HTTP fallback);
-- item-name map refresh (about every 24 hours).
+- item-name map refresh (about every 24 hours);
+- one-tap diagnostic copy from the Logs tab (`СКОПИРОВАТЬ ЛОГ`);
+- `/arzlogcopy` copies updater diagnostics even if the market client failed to load.
 
 Purchase / sale execution, premium authentication, and private marketplace account flows are not enabled. Their original runtime calls and authentication flow have not yet been confirmed for NeoMloader. The client does not ask for or collect passwords, Telegram codes, or VK credentials.
+
+## Diagnostics without sending files
+
+If `/crr` does nothing or the client fails to start, enter `/arzlogcopy` in chat and paste the copied text into ChatGPT. This command is registered by the updater and captures its startup, manifest, download, checksum, and client-load messages. If the market menu opens, use Logs → `СКОПИРОВАТЬ ЛОГ` to copy the client status and recent API/runtime events.
 
 ## Automatic client updates
 
