@@ -1,10 +1,12 @@
 --[[
   Arizona Market / NeoMloader automatic updater
+  Updater version: 1.2.4
   Bootstrap file: install once, then leave it in the NeoMloader scripts folder.
   It checks update.json on GitHub and validates both the client and this bootstrap.
   Assets are downloaded from this repository only and verified before replacement.
 ]]
 
+local UPDATER_VERSION = "1.2.4"
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
 local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
@@ -19,7 +21,7 @@ local function log(s)
 end
 
 local function copy_update_log()
-    local report = "ARZMARKET UPDATER DIAGNOSTICS\\n" .. table.concat(UPDATE_LOG, "\\n")
+    local report = "ARZMARKET UPDATER DIAGNOSTICS\\nUpdater: " .. UPDATER_VERSION .. "\\nLog entries: " .. tostring(#UPDATE_LOG) .. "\\n" .. table.concat(UPDATE_LOG, "\\n")
     local copied, err = false, "clipboard API unavailable"
     if type(setClipboardText) == "function" then copied, err = pcall(setClipboardText, report)
     elseif type(setclipboard) == "function" then copied, err = pcall(setclipboard, report) end
@@ -363,11 +365,14 @@ local function check_update(dir)
 end
 
 function main()
+    log("BOOTSTRAP START v" .. UPDATER_VERSION)
     wait(1500)
     register_log_command()
     local dir = get_dir()
+    log("Script directory: " .. tostring(dir))
     disable_legacy_clients(dir)
     check_update(dir)
+    log("Updater finished update check; launching client now.")
     run_client(dir)
     while true do
         wait(CHECK_INTERVAL_MS)
