@@ -72,6 +72,7 @@ local APP = {
     packet_220_last_subid = "—",
     packet_220_parse_errors = 0,
     arizona_subids = {},
+    rpc_hook_installed = false,
     rpc_callback_count = 0,
     rpc_220_seen = 0,
     rpc_220_subids = {},
@@ -151,6 +152,7 @@ local function build_diagnostic_report()
         "Packet 220 parse errors: " .. tostring(APP.packet_220_parse_errors),
         "Arizona sub-ID counts: " .. summarize_arizona_subids(),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
+        "RPC hook installed: " .. tostring(APP.rpc_hook_installed),
         "onReceiveRpc callbacks: " .. tostring(APP.rpc_callback_count),
         "Arizona RPC 220 seen: " .. tostring(APP.rpc_220_seen),
         "Arizona RPC 220 sub-ID counts: " .. summarize_subid_map(APP.rpc_220_subids),
@@ -704,6 +706,7 @@ local function install_game_token_capture()
     if not rpc_ok then
         log("Дополнительный RPC-перехват недоступен: " .. tostring(rpc_err))
     else
+        APP.rpc_hook_installed = true
         log("Дополнительный перехват включён: onReceiveRpc")
     end
 
