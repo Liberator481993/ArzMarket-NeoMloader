@@ -395,10 +395,10 @@ assert(not diagnostic_log:find("SMOKE_GAME_TOKEN", 1, true),
 
 assert(request_count.last_url == "https://api.arz.market/api/getMarketplace/-1",
     "client did not call the original marketplace endpoint")
-assert(request_count.last_body:find('"authToken":"SMOKE_GAME_TOKEN"', 1, true),
-    "game API token was not sent in original GET body")
-assert(request_count.last_body:find('"serverId":"42"', 1, true),
-    "game server ID was not sent in original GET body")
+assert(request_count.last_body:find('"authToken":"SMOKE_OUTGOING_TOKEN"', 1, true),
+    "latest captured game API token was not sent in original GET body")
+assert(request_count.last_body:find('"serverId":"46"', 1, true),
+    "latest captured game server ID was not sent in original GET body")
 assert(request_count.last_body:find('"authClient":"SMOKE_PREMIUM_KEY"', 1, true),
     "marketplace key was not sent in original GET body")
 assert(request_count.last_headers["Content-Type"] == "application/json",
