@@ -251,7 +251,7 @@ drawn_text = {}
 frame_draw()
 local empty_text = table.concat(drawn_text, "\n")
 assert(empty_text:find("Игроков в ответе: 0", 1, true), "empty wrapped response was not accepted")
-assert(empty_text:find("$.list [empty-array]", 1, true), "empty-array path was not reported")
+assert(empty_text:find("Лавок: 0", 1, true), "empty original feed was not rendered")
 
 commands.crr()
 assert(frame_condition() == false, "menu did not close")
