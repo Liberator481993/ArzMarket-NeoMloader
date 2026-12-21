@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.22"
+local SCRIPT_VERSION = "0.1.23"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -73,6 +73,11 @@ local APP = {
     packet_220_parse_errors = 0,
     arizona_subids = {},
     rpc_hook_installed = false,
+    send_packet_hook_installed = false,
+    send_packet_callback_count = 0,
+    cef_outgoing_220_seen = 0,
+    cef_outgoing_220_subids = {},
+    cef_outgoing_parse_errors = 0,
     rpc_callback_count = 0,
     rpc_220_seen = 0,
     rpc_220_subids = {},
@@ -153,6 +158,11 @@ local function build_diagnostic_report()
         "Arizona sub-ID counts: " .. summarize_arizona_subids(),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
         "RPC hook installed: " .. tostring(APP.rpc_hook_installed),
+        "Outgoing packet hook installed: " .. tostring(APP.send_packet_hook_installed),
+        "onSendPacket callbacks: " .. tostring(APP.send_packet_callback_count),
+        "Outgoing CEF packet 220 seen: " .. tostring(APP.cef_outgoing_220_seen),
+        "Outgoing CEF sub-ID counts: " .. summarize_subid_map(APP.cef_outgoing_220_subids),
+        "Outgoing CEF parse errors: " .. tostring(APP.cef_outgoing_parse_errors),
         "onReceiveRpc callbacks: " .. tostring(APP.rpc_callback_count),
         "Arizona RPC 220 seen: " .. tostring(APP.rpc_220_seen),
         "Arizona RPC 220 sub-ID counts: " .. summarize_subid_map(APP.rpc_220_subids),
@@ -644,6 +654,58 @@ local function install_game_token_capture()
     if not ok then
         log("Не удалось подключить onReceivePacket: " .. tostring(err))
         return false
+    end
+
+    -- CEF browser replies can travel back as outgoing packet 220 / sub-ID 18.
+    -- Observe without consuming the packet and restore the shared BitStream cursor.
+    local function on_send_packet(id, bs)
+        APP.send_packet_callback_count = APP.send_packet_callback_count + 1
+        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
+        local get_offset, set_offset = raknetBitStreamGetReadOffset, raknetBitStreamSetReadOffset
+        if type(get_offset) ~= "function" or type(set_offset) ~= "function" then
+            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
+            return
+        end
+        local got, offset = pcall(get_offset, bs)
+        if not got or tonumber(offset) == nil then
+            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
+            return
+        end
+        offset = tonumber(offset)
+        if not pcall(set_offset, bs, 0) then
+            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
+            return
+        end
+        local parsed, sub, payload = pcall(function()
+            -- onSendPacket exposes the full RakNet packet; skip its packet ID.
+            local _packet_id = raknetBitStreamReadInt8(bs)
+            local value = tonumber(raknetBitStreamReadInt8(bs))
+            if value == nil then error("missing CEF packet sub-ID") end
+            value = value % 256
+            APP.cef_outgoing_220_subids[value] = (APP.cef_outgoing_220_subids[value] or 0) + 1
+            if value ~= 18 then return value, nil end
+            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+            if length < 1 or length > 65535 then return value, nil end
+            local text = raknetBitStreamReadString(bs, length) or ""
+            return value, type(text) == "string" and text or ""
+        end)
+        if not pcall(set_offset, bs, offset) then APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1 end
+        if not parsed then
+            APP.cef_outgoing_parse_errors = APP.cef_outgoing_parse_errors + 1
+            return
+        end
+        if sub == 18 then
+            APP.cef_outgoing_220_seen = APP.cef_outgoing_220_seen + 1
+            log("Исходящий CEF packet 220 / subId 18 обнаружен; длина=" .. tostring(#(payload or "")))
+            if type(payload) == "string" and payload ~= "" then capture_game_api_token(payload) end
+        end
+    end
+    local send_ok, send_err = pcall(addEventHandler, "onSendPacket", on_send_packet)
+    if not send_ok then
+        log("Перехват исходящего CEF недоступен: " .. tostring(send_err))
+    else
+        APP.send_packet_hook_installed = true
+        log("Дополнительный перехват включён: onSendPacket (CEF 220/18)")
     end
 
     -- Observe RPC 220 as an alternate CEF delivery channel on some game builds.
