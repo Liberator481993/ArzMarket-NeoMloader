@@ -10,9 +10,8 @@ Install **only** `ArzMarket_Updater.lua` into:
 
 [Download ArzMarket_Updater.lua](https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua)
 
-[Download installer ZIP 0.1.11 (bootstrap package; updater fetches current client)](https://raw.githubusercontent.com/Liberator481993/-ArzMarket-Builds/main/releases/ArzMarket-0.1.11-NeoMloader.zip)
 
-Keep the updater in that folder. It downloads the current client and item map automatically from this repository's release manifest.
+Keep the updater in that folder. It downloads the current client automatically; no manual ZIP replacement is needed. It downloads the current client and item map automatically from this repository's release manifest.
 
 ## Commands
 
@@ -25,9 +24,10 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.23 (updater 1.3.3)
+## Current release: 0.1.24 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
+- Fixes the Lua forward-declaration scope so a game `setToken` arriving after Marketplace key verification immediately triggers a fresh Marketplace request.
 
 - Reconstructs the original Telegram/VK marketplace authorization screen: open the official bot/contact through Arizona CEF, obtain the access key with `/start`, enter it in **Аккаунт**, and validate it through `POST /api/checkKey/<key>`.
 - Stores the marketplace key and returned temporary user-agent key locally in `ArzMarketPremium.json`; the key is never written to `LogArz.txt`.
