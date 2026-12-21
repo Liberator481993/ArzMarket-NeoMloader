@@ -60,23 +60,28 @@ jobs:
           od -An -tx1 -N8 output/ArzMarket_original.luac
           file output/ArzMarket_original.luac
 
-      - name: Decompile LuaJIT bytecode
+      - name: Decompile LuaJIT bytecode (best effort)
+        id: decompile
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set -uo pipefail
           "$DECOMPILER" output/ArzMarket_original.luac output/ArzMarket_decompiled.lua --decompile
-          test -s output/ArzMarket_decompiled.lua
+          DECOMPILE_EXIT=$?
+          echo "decompile_exit=$DECOMPILE_EXIT" >> "$GITHUB_OUTPUT"
           "$DECOMPILER" output/ArzMarket_original.luac output/ArzMarket_deobfuscated.lua --deobfuscate || true
           "$DECOMPILER" output/ArzMarket_original.luac output/ArzMarket_disassembly.txt --disassemble || true
+          strings -n 5 output/ArzMarket_original.luac > output/ArzMarket_bytecode_strings.txt || true
           {
             echo "Archive entry: #ArzMarket[3_57].lua"
             echo "Bytecode size: $(wc -c < output/ArzMarket_original.luac)"
             echo "Bytecode SHA256: $(sha256sum output/ArzMarket_original.luac | cut -d' ' -f1)"
-            echo "Decompiled size: $(wc -c < output/ArzMarket_decompiled.lua)"
-            echo "Decompiled SHA256: $(sha256sum output/ArzMarket_decompiled.lua | cut -d' ' -f1)"
+            echo "Decompile exit: $DECOMPILE_EXIT"
+            test ! -f output/ArzMarket_decompiled.lua || echo "Decompiled size: $(wc -c < output/ArzMarket_decompiled.lua)"
             echo "Decompiler: jte/lua-decompiler v0.6.0"
           } > output/RECOVERY_REPORT.txt
 
       - name: Upload recovered source for private inspection
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: arzmarket-original-source-recovery
