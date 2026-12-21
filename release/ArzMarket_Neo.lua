@@ -59,7 +59,7 @@ local APP = {
     game_server_id = "",
     waiting_reason = nil,
     commands_registered = false,
-    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не установлен", checked_at = "—", error = "—", raklua_status = "Не проверено", packet_callbacks = 0, packet_220_count = 0, last_packet_subid = "—", token_events = 0, parse_errors = 0 }
+    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не установлен", checked_at = "—", error = "—", raklua_status = "Не проверено", packet_callbacks = 0, packet_220_count = 0, last_packet_subid = "—", token_events = 0, parse_errors = 0, subid_counts = {} }
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -75,6 +75,12 @@ local function log(message)
 end
 
 local function build_diagnostic_report()
+    local subid_parts = {}
+    for sub_id, count in pairs(APP.cef_diag.subid_counts or {}) do
+        subid_parts[#subid_parts + 1] = tostring(sub_id) .. "=" .. tostring(count)
+    end
+    table.sort(subid_parts)
+    local subid_summary = #subid_parts > 0 and table.concat(subid_parts, ", ") or "—"
     local lines = {
         "ARZMARKET NEOMLOADER DIAGNOSTICS",
         "Client: " .. SCRIPT_VERSION,
@@ -105,6 +111,7 @@ local function build_diagnostic_report()
         "Packet callbacks (220): " .. tostring(APP.cef_diag.packet_callbacks),
         "Packet 220 seen: " .. tostring(APP.cef_diag.packet_220_count),
         "Packet 220 last sub-ID: " .. tostring(APP.cef_diag.last_packet_subid),
+        "Packet 220 sub-ID counts: " .. subid_summary,
         "CEF setToken events: " .. tostring(APP.cef_diag.token_events),
         "Packet parser errors: " .. tostring(APP.cef_diag.parse_errors),
         "CEF check time: " .. tostring(APP.cef_diag.checked_at),
@@ -382,6 +389,7 @@ local function install_game_token_capture()
             if sub == nil then error("missing Arizona sub-ID") end
             sub = sub % 256
             d.last_packet_subid = tostring(sub)
+            d.subid_counts[sub] = (d.subid_counts[sub] or 0) + 1
             if sub ~= 17 then return nil, sub end
 
             if type(raknetBitStreamIgnoreBits) == "function" then
@@ -392,7 +400,8 @@ local function install_game_token_capture()
                 end
             end
             local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-            local encoded = tonumber(raknetBitStreamReadInt8(bs)) or 0
+            if length < 0 then length = length + 65536 end
+            local encoded = (tonumber(raknetBitStreamReadInt8(bs)) or 0) % 256
             if length < 1 or length > 65535 then error("invalid CEF text length") end
             local value
             if encoded == 0 then
@@ -1160,6 +1169,10 @@ local function draw_auth_diagnostics()
     imgui.TextUnformatted("BitStream: " .. d.decode_status)
     imgui.TextUnformatted("Перехват onReceivePacket: " .. d.hook_status)
     imgui.TextUnformatted("Пакетов 220: " .. tostring(d.packet_220_count) .. " | последний subID: " .. d.last_packet_subid)
+    local subid_parts = {}
+    for sub_id, count in pairs(d.subid_counts or {}) do subid_parts[#subid_parts + 1] = tostring(sub_id) .. "=" .. tostring(count) end
+    table.sort(subid_parts)
+    imgui.TextUnformatted("Счётчики subID: " .. (#subid_parts > 0 and table.concat(subid_parts, ", ") or "—"))
     imgui.TextUnformatted("Событий setToken: " .. tostring(d.token_events) .. " | ошибок чтения: " .. tostring(d.parse_errors))
     imgui.TextUnformatted("Последняя проверка: " .. d.checked_at)
     if d.error ~= "—" then imgui.TextUnformatted("Примечание: " .. d.error) end
