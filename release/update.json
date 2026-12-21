@@ -1,12 +1,12 @@
 {
   "enabled": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
-  "client_size": 21392,
-  "client_sha256": "5282bdc2144da614b7b948497bb5ecd65cc374ee3522475646de5246c8d1912b",
-  "changelog": "Beta 0.1.1 + bootstrap 1.2.0: self-updating bootstrap, client installed under lib to prevent duplicate autoload, automatic retirement of old incompatible prototype/desktop bytecode files.",
-  "updater_version": "1.2.0",
+  "client_size": 21549,
+  "client_sha256": "50ad126c6aa5e72b8d2389484de89ed6267891b7ceabcb04870dfebd3a134d3b",
+  "changelog": "Beta 0.1.2 + bootstrap 1.2.1: fix client smoke-test buffer mock, explicitly refuse HTTP downgrade when HTTPS transport is missing, preserve SHA-256 verified client and bootstrap self-updates.",
+  "updater_version": "1.2.1",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 12432,
-  "updater_sha256": "99a3f89fef68c4ccb5f0d0d95b696c703a878d3bdc9ef0e7ec14332f1e3a481d"
+  "updater_size": 12594,
+  "updater_sha256": "6461c25319c5fb13e30ab932b6287f08919c98824b83b362e598b449bb13adc8"
 }
