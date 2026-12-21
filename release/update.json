@@ -1,12 +1,12 @@
 {
   "enabled": true,
-  "version": "0.1.27",
+  "version": "0.1.28",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
-  "client_size": 69402,
-  "client_sha256": "b74b05e0e6d8efbe2ad0d89fde8c47158fb2b4e6d4d385182fff49ffea42e912",
-  "changelog": "Scan every incoming packet's raw bytes for the exact Arizona CEF event.api.setToken marker, independent of packet ID or sub-ID; log only redacted metadata and preserve the shared BitStream read offset. Updater 1.3.4 checks and installs the release before launching the client, so the newly downloaded client starts in the same game launch.",
+  "client_size": 49056,
+  "client_sha256": "b0b3cb5f04b74a3cc7f0551d7b73deffee0dbd50268d1daf4a5be8e37303f6be",
+  "changelog": "Replace packet-driven game-token capture with explicit manual game API token and server ID entry; remove RakLua packet hooks, raw packet scanning and CEF packet parsing. Preserve local auth storage and Marketplace request flow. Updater 1.3.4.",
   "updater_version": "1.3.4",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
   "updater_size": 17992,
-  "updater_sha256": "edf1c485c24d6c73ae9f4600bd61ef1b948a99171b5fd3c8705b80d977d299ee"
+  "updater_sha256": "4a00df83505e9be08113e32a14a255c039ec7c253746e42f2a9e7327e1cadafe"
 }
