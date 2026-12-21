@@ -24,6 +24,7 @@ local APP = {
     search = imgui.new.char[128](""),
     premium_key = imgui.new.char[256](""),
     marketplace_auth_ready = false,
+    marketplace_auth_pending_check = false,
     marketplace_auth_checking = false,
     marketplace_auth_status = "Требуется ключ из Telegram/VK",
     marketplace_auth_user = "",
@@ -265,6 +266,7 @@ local function load_game_auth()
     end
 end
 
+local refresh_marketplace
 local PREMIUM_AUTH_PATH = join_path(BASE_DIR, "ArzMarketPremium.json")
 
 local function set_char_buffer(buffer, value)
@@ -300,8 +302,9 @@ local function load_marketplace_auth()
     APP.marketplace_user_temp_key = tostring(saved.user_temp_key or "")
     APP.marketplace_auth_user = tostring(saved.user or "")
     APP.marketplace_auth_end = tostring(saved.end_time or "")
-    APP.marketplace_auth_ready = true
-    APP.marketplace_auth_status = "Ключ сохранён; проверка при необходимости"
+    APP.marketplace_auth_ready = false
+    APP.marketplace_auth_pending_check = true
+    APP.marketplace_auth_status = "Сохранённый ключ будет проверен автоматически"
     log("Локальный ключ Marketplace загружен (значение скрыто)")
 end
 
@@ -785,7 +788,7 @@ local function build_marketplace(users)
         ", скупок " .. tostring(APP.last_buy_count))
 end
 
-local function refresh_marketplace()
+refresh_marketplace = function()
     if APP.loading then return end
     APP.loading = true
     APP.error = ""
@@ -1210,6 +1213,10 @@ return {
             packet_hook_ready = install_game_token_capture()
         end
         if not APP.commands_registered then register_commands() end
+        if APP.marketplace_auth_pending_check and not APP.marketplace_auth_checking then
+            APP.marketplace_auth_pending_check = false
+            verify_marketplace_key()
+        end
         if os.time() >= next_auto then
             next_auto = os.time() + 300
             if APP.ready or APP.error ~= "" then refresh_marketplace() end
