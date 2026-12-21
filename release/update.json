@@ -3,7 +3,7 @@
   "version": "0.1.26",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 66960,
-  "client_sha256": "9cdec5065b13227d43d426302357c1a5cb5987658a3471834c4a78a50c671d82",
+  "client_sha256": "5d1f46af3c457cc3e4e4f0f459c8878febd969b2eb2c6b9cde9a5ab13301508e",
   "changelog": "Inspect Arizona CEF onArizonaLoadJs (220/10) and onArizonaLoadHtml (220/16) payloads as well as onArizonaDisplay (220/17), using the documented maybeEncoded format; safely capture the game API token if the CEF bootstrap is delivered through LoadJs.",
   "updater_version": "1.3.3",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
