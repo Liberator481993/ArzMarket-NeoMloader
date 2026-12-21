@@ -4,9 +4,9 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.8"
+local SCRIPT_VERSION = "0.1.9"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
-local MARKET_API = "https://api.arz.market/api/getSelectedMarketplace/-1"
+local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
 
 local imgui = require("mimgui")
@@ -42,7 +42,10 @@ local APP = {
     last_api_path = "—",
     last_api_records = 0,
     last_api_lavkas = 0,
-    last_api_sample_keys = "—"
+    last_api_sample_keys = "—",
+    auth_ready = false,
+    game_api_token = "",
+    game_server_id = ""
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -141,6 +144,8 @@ local function join_path(a, b)
     return a .. "/" .. b
 end
 
+local AUTH_PATH = join_path(BASE_DIR, "ArzMarketAuth.json")
+
 local function read_file(path)
     local f = io.open(path, "rb")
     if not f then return nil end
@@ -158,23 +163,25 @@ local function write_file(path, value)
     return true
 end
 
-local function http_get(url, timeout)
+local function http_get(url, timeout, request_body, allow_http_error)
     if url:sub(1, 8) == "https://" and not requests.https_socket then
         error("HTTPS transport unavailable; refusing insecure HTTP downgrade")
     end
-    local response = requests.get(url, {
-        timeout = timeout or 25,
-        headers = { ["Accept"] = "application/json" }
-    })
+    local headers = { ["Accept"] = "application/json" }
+    local options = { timeout = timeout or 25, headers = headers }
+    if request_body then
+        headers["Content-Type"] = "application/json"
+        options.data = request_body
+    end
+    local response = requests.get(url, options)
     if not response then error("пустой ответ HTTP") end
     local status = tonumber(response.status_code) or 0
-    if status < 200 or status >= 300 then
+    local body = type(response.text) == "string" and response.text or ""
+    if not allow_http_error and (status < 200 or status >= 300) then
         error("HTTP " .. tostring(status))
     end
-    if type(response.text) ~= "string" or response.text == "" then
-        error("пустое тело ответа")
-    end
-    return response.text, status
+    if not allow_http_error and body == "" then error("пустое тело ответа") end
+    return body, status
 end
 
 local function decode_json(raw, label)
@@ -184,6 +191,84 @@ local function decode_json(raw, label)
     end
     return value
 end
+local function save_game_auth(token, server)
+    token = tostring(token or "")
+    server = tostring(server or "")
+    if token == "" or #token > 4096 or token:find("[%c]") then return false end
+    if not server:match("^%d+$") then return false end
+    local ok, encoded = pcall(json.encode, { token = token, server = server })
+    if not ok or type(encoded) ~= "string" then return false end
+    return write_file(AUTH_PATH, encoded) == true
+end
+
+local function capture_game_api_token(text)
+    if type(text) ~= "string" or not text:find("event.api.setToken", 1, true) then return end
+    local token = text:match('"token"%s*:%s*"([^"]+)"')
+    local server = text:match('"server"%s*:%s*"?([%d]+)"?')
+    if not token or not server then return end
+    if token == APP.game_api_token and server == APP.game_server_id then return end
+    APP.game_api_token = token
+    APP.game_server_id = server
+    APP.auth_ready = save_game_auth(token, server)
+    log(APP.auth_ready and
+        ("Игровой API-токен получен для сервера " .. server) or
+        "Игровой API-токен получен, но локальное сохранение не удалось")
+    if not APP.loading then
+        APP.loading = true
+        APP.error = ""
+        APP.status = "Загрузка данных..."
+        APP.pending = true
+    end
+end
+
+local function load_game_auth()
+    local raw = read_file(AUTH_PATH)
+    if not raw then return end
+    local ok, saved = pcall(json.decode, raw)
+    if not ok or type(saved) ~= "table" then return end
+    local token = tostring(saved.token or "")
+    local server = tostring(saved.server or "")
+    if token ~= "" and #token <= 4096 and not token:find("[%c]") and server:match("^%d+$") then
+        APP.game_api_token = token
+        APP.game_server_id = server
+        APP.auth_ready = true
+        log("Локальная игровая авторизация загружена для сервера " .. server)
+    end
+end
+
+local function install_game_token_capture()
+    local ok, sampev = pcall(require, "samp.events")
+    if not ok or type(sampev) ~= "table" or type(sampev.INTERFACE) ~= "table"
+        or type(sampev.INTERFACE.INCOMING_PACKETS) ~= "table" then
+        log("Перехват игрового API-токена недоступен: samp.events")
+        return false
+    end
+    sampev.INTERFACE.INCOMING_PACKETS[220] = {
+        "onArzMarketTokenPacket",
+        function(bs)
+            local read_ok, text = pcall(function()
+                if not bs or bs == 0 then return "" end
+                -- samp.events already skips the packet ID byte for incoming packets.
+                if raknetBitStreamReadInt8(bs) ~= 17 then return "" end
+                raknetBitStreamIgnoreBits(bs, 32)
+                local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+                local compressed = tonumber(raknetBitStreamReadInt8(bs)) or 0
+                if length <= 0 or length > 65535 then return "" end
+                if compressed ~= 0 then
+                    return raknetBitStreamDecodeString(bs, length + compressed) or ""
+                end
+                return raknetBitStreamReadString(bs, length) or ""
+            end)
+            return { read_ok and type(text) == "string" and text or "" }
+        end
+    }
+    sampev.onArzMarketTokenPacket = function(text)
+        capture_game_api_token(text)
+    end
+    log("Перехват игрового API-токена подключён")
+    return true
+end
+
 
 local function load_items()
     local cache_path = join_path(BASE_DIR, "ArzMarket_items.json")
@@ -478,9 +563,45 @@ local function run_refresh()
     APP.pending = false
     local ok, result = pcall(function()
         load_items()
-        local raw, http_status = http_get(MARKET_API, 35)
+        if not APP.auth_ready or APP.game_api_token == "" or APP.game_server_id == "" then
+            APP.last_api_http = "ожидание токена"
+            APP.status = "Ожидание авторизации игры"
+            APP.error = "Зайди на сервер Arizona и дождись подключения игрового API."
+            log("Ожидаю event.api.setToken от игрового клиента")
+            return
+        end
+
+        local selected_server = safe_number(APP.server[0], -1)
+        if selected_server < -1 then selected_server = -1 end
+        local url = MARKET_API .. "/" .. tostring(selected_server)
+        local request_body = json.encode({
+            authKey = "nil",
+            authToken = APP.game_api_token,
+            scriptVersion = "3.57",
+            serverId = APP.game_server_id,
+            authClient = "nil"
+        })
+        local raw, http_status = http_get(url, 35, request_body, true)
         APP.last_api_http = tostring(http_status or "unknown")
         APP.last_api_bytes = #raw
+
+        if http_status == 400 or http_status == 401 or http_status == 412 then
+            local message = "API отклонил запрос"
+            local parsed_ok, error_data = pcall(json.decode, raw)
+            if parsed_ok and type(error_data) == "table" then
+                message = tostring(error_data.message or message)
+            end
+            if http_status == 401 then
+                error("HTTP 401: игровая авторизация отклонена; переподключись к серверу")
+            elseif http_status == 412 then
+                error("HTTP 412: доступ к marketplace заблокирован сервером")
+            else
+                error("HTTP 400: " .. message)
+            end
+        end
+        if http_status < 200 or http_status >= 300 then
+            error("HTTP " .. tostring(http_status))
+        end
 
         local decoded = decode_json(raw, "marketplace")
         APP.last_api_root = "table {" .. key_summary(decoded) .. "}"
@@ -490,7 +611,6 @@ local function run_refresh()
             APP.last_api_sample_keys = key_summary(decoded)
             error("неизвестный формат ответа; ключи корня: " .. key_summary(decoded))
         end
-
         APP.last_api_path = tostring(data_path) .. " [" .. tostring(data_mode) .. "]"
         APP.last_api_records = #users
         APP.last_api_sample_keys = #users > 0 and key_summary(users[1]) or "—"
@@ -722,6 +842,9 @@ imgui.OnFrame(
         draw_menu()
     end
 )
+
+load_game_auth()
+install_game_token_capture()
 
 -- Без lua_thread: на NeoMloader созданный поток не запускался.
 -- Команды регистрируются сразу, сеть обслуживает tick() из main() загрузчика.
