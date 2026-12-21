@@ -123,7 +123,7 @@ end
 raknetBitStreamDecodeString = function(bs, length)
     return raknetBitStreamReadString(bs, length)
 end
--- No RakLua or packet callback API is provided: the client must not require either.
+-- Mock NeoMloader RakLua registration and BitStream API for deterministic capture tests.
 thisScript = function() return { path = test_dir .. "/lib/ArzMarket_Neo.lua" } end
 local commands, game_ready = {}, false
 sampRegisterChatCommand = function(name, fn) assert(game_ready); commands[name]=fn end
@@ -136,6 +136,9 @@ assert(chunk,"client parse failed: "..tostring(err))
 local client=chunk()
 assert(type(client)=="table" and type(client.tick)=="function","missing tick")
 assert(type(packet_handlers.onReceivePacket)=="function","RakLua packet hook was not installed")
+local non_target_packet = { data = string.char(220,17), offset = 0 }
+packet_handlers.onReceivePacket(221, non_target_packet)
+assert(non_target_packet.offset==0,"non-target packet was read")
 local ignored_packet = { data = string.char(220,161), offset = 0 }
 packet_handlers.onReceivePacket(220, ignored_packet)
 assert(ignored_packet.offset==0,"non-CEF packet BitStream offset was not restored")
@@ -186,4 +189,4 @@ assert(io.open(test_dir.."/lib/ArzMarketAuth.json","rb")==nil,"clear-token did n
 assert(not joined:find("SMOKE_MANUAL_GAME_TOKEN",1,true),"token leaked into diagnostics")
 print=old_print
 print("CLIENT_SMOKE_OK")
-print("manual auth: saved, passed into API request, omitted from logs, and cleared")
+print("automatic packet capture + manual fallback: saved, passed into API request, omitted from logs, and cleared")
