@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.25"
+local SCRIPT_VERSION = "0.1.26"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -63,6 +63,8 @@ local APP = {
     packet_id_samples = {},
     arizona_packet_count = 0,
     cef_display_count = 0,
+    cef_load_js_count = 0,
+    cef_load_html_count = 0,
     packet_text_seen = false,
     packet_hook_installed = false,
     packet_220_offset_api = false,
@@ -157,6 +159,8 @@ local function build_diagnostic_report()
         "Packet 220 parse errors: " .. tostring(APP.packet_220_parse_errors),
         "Arizona sub-ID counts: " .. summarize_arizona_subids(),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
+        "Arizona onArizonaLoadJs payloads: " .. tostring(APP.cef_load_js_count),
+        "Arizona onArizonaLoadHtml payloads: " .. tostring(APP.cef_load_html_count),
         "RPC hook installed: " .. tostring(APP.rpc_hook_installed),
         "Outgoing packet hook installed: " .. tostring(APP.send_packet_hook_installed),
         "onSendPacket callbacks: " .. tostring(APP.send_packet_callback_count),
@@ -509,9 +513,24 @@ local function install_game_token_capture()
         return false
     end
 
-    -- Arizona packet 220 contains a one-byte sub-ID after the RakNet packet ID.
-    -- NeoMloader can share this BitStream with other callbacks, so always read
-    -- from bit zero when cursor APIs are available and restore the caller's cursor.
+    -- Arizona packet 220 carries CEF events 10 (LoadJs), 16 (LoadHtml)
+    -- and 17 (Display). Read the documented maybeEncoded fields, not just
+    -- Display: some client builds place the API bootstrap inside LoadJs.
+    local function read_maybe_encoded(bs)
+        local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+        if length < 0 then length = length + 65536 end
+        local encoded = (tonumber(raknetBitStreamReadInt8(bs)) or 0) % 256
+        if length <= 0 or length > 65535 then return "" end
+        if encoded == 0 then
+            return raknetBitStreamReadString(bs, length) or ""
+        end
+        if type(raknetBitStreamDecodeString) ~= "function" then
+            error("Arizona encoded-string decoder unavailable")
+        end
+        -- arizona-events' maybeEncoded format uses length + 1 when encoded.
+        return raknetBitStreamDecodeString(bs, length + 1) or ""
+    end
+
     -- Some runtimes expose the packet body without its outer ID; accept both layouts.
     local function on_receive_packet(id, bs)
         APP.packet_callback_count = APP.packet_callback_count + 1
@@ -588,7 +607,7 @@ local function install_game_token_capture()
             APP.packet_220_last_subid = tostring(sub)
             APP.arizona_subids[sub] = (APP.arizona_subids[sub] or 0) + 1
 
-            if sub ~= 17 then
+            if sub ~= 10 and sub ~= 16 and sub ~= 17 then
                 if APP.arizona_subids[sub] == 1 and (APP.arizona_unique_subids or 0) < 12 then
                     APP.arizona_unique_subids = (APP.arizona_unique_subids or 0) + 1
                     log("Arizona packet 220 subId=" .. tostring(sub) .. " (" .. packet_layout .. ")")
@@ -596,24 +615,26 @@ local function install_game_token_capture()
                 return sub, nil, packet_layout
             end
 
-            local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
-            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
-            if length < 0 then length = length + 65536 end
-            local encoded = tonumber(raknetBitStreamReadInt8(bs)) or 0
-            encoded = encoded % 256
-            if length <= 0 or length > 65535 then
-                log("Arizona onArizonaDisplay: некорректная длина=" .. tostring(length))
-                return sub, nil, packet_layout
-            end
-
-            local text
-            if encoded == 0 then
-                text = raknetBitStreamReadString(bs, length) or ""
-            else
-                if type(raknetBitStreamDecodeString) ~= "function" then
-                    error("BitStream encoded-string decoder unavailable")
+            local text = ""
+            if sub == 10 then
+                -- onArizonaLoadJs: 16 opaque bytes, JS, auxiliary string, server ID.
+                if type(raknetBitStreamIgnoreBits) == "function" then
+                    raknetBitStreamIgnoreBits(bs, 128)
+                else
+                    for _ = 1, 16 do raknetBitStreamReadInt8(bs) end
                 end
-                text = raknetBitStreamDecodeString(bs, length + encoded) or ""
+                local js = read_maybe_encoded(bs)
+                local auxiliary = read_maybe_encoded(bs)
+                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
+                text = tostring(js or "") .. "\n" .. tostring(auxiliary or "")
+            elseif sub == 16 then
+                -- onArizonaLoadHtml: server ID followed by a maybeEncoded URL.
+                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
+                text = read_maybe_encoded(bs)
+            else
+                -- onArizonaDisplay: server ID followed by a maybeEncoded CEF event.
+                local _server_id = tonumber(raknetBitStreamReadInt32(bs)) or 0
+                text = read_maybe_encoded(bs)
             end
             return sub, type(text) == "string" and text or "", packet_layout
         end)
@@ -634,20 +655,29 @@ local function install_game_token_capture()
         if sub_id == 17 then
             APP.cef_display_count = APP.cef_display_count + 1
             log("Arizona onArizonaDisplay получен (" .. tostring(layout) .. ")")
-            if type(payload) == "string" and payload ~= "" then
-                local has_event = payload:find("event.api.setToken", 1, true) ~= nil
-                if has_event and not APP.packet_text_seen then
-                    APP.packet_text_seen = true
-                    log("Arizona CEF setToken найден; длина текста=" .. tostring(#payload))
-                    local safe_sample = redact_packet_sample(payload)
-                    if safe_sample then
-                        log("packet_text safe sample: " .. safe_sample)
-                    else
-                        log("packet_text safe sample suppressed: token value was not safely recognized")
-                    end
-                end
-                capture_game_api_token(payload)
+        elseif sub_id == 10 then
+            APP.cef_load_js_count = APP.cef_load_js_count + 1
+            if APP.cef_load_js_count == 1 then
+                log("Arizona onArizonaLoadJs получен; проверяю JS и вспомогательный текст на безопасные маркеры")
             end
+        elseif sub_id == 16 then
+            APP.cef_load_html_count = APP.cef_load_html_count + 1
+        end
+        if (sub_id == 10 or sub_id == 16 or sub_id == 17)
+            and type(payload) == "string" and payload ~= "" then
+            local has_event = payload:find("event.api.setToken", 1, true) ~= nil
+            if has_event and not APP.packet_text_seen then
+                APP.packet_text_seen = true
+                log("Arizona CEF setToken найден в subId " .. tostring(sub_id) ..
+                    "; длина текста=" .. tostring(#payload))
+                local safe_sample = redact_packet_sample(payload)
+                if safe_sample then
+                    log("packet_text safe sample: " .. safe_sample)
+                else
+                    log("packet_text safe sample suppressed: token value was not safely recognized")
+                end
+            end
+            capture_game_api_token(payload)
         end
     end
 
