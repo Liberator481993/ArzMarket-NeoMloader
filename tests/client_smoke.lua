@@ -337,6 +337,7 @@ packet_values = { 17, 45, #rpc_text, 0, rpc_text }
 packet_read_index = 2
 event_handlers.onReceiveRpc(220, packet_bs)
 assert(packet_read_index == 2, "RPC 220 parser did not restore the shared BitStream offset")
+client.tick()
 local rpc_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
 assert(rpc_auth_file, "RPC game auth was not persisted")
 local rpc_auth_contents = rpc_auth_file:read("*a")
