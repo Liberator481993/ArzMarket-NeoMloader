@@ -25,11 +25,11 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.14
+## Current release: 0.1.15
 
 The client now follows the original 3.57 marketplace data path more closely:
 
-- Listens for Arizona CEF packet 220 and reads `event.api.setToken`.
+- Loads NeoMloader's `RakLua` bridge before subscribing to incoming RakNet packet 220, then reads `event.api.setToken` from Arizona sub-ID 17.
 - Saves the game API token and server ID locally in `ArzMarketAuth.json`.
 - Sends the original GET request to `https://api.arz.market/api/getMarketplace/<server>` with a JSON body containing `authKey`, `authToken`, `scriptVersion`, `serverId`, and `authClient`.
 - Reads offers from the original response's `list` field.
