@@ -64,6 +64,9 @@ local function http_get(url)
     if not ok or not requests or type(requests.get) ~= "function" then
         return nil, "NeoMloader requests module unavailable"
     end
+    if url:sub(1, 8) == "https://" and not requests.https_socket then
+        return nil, "HTTPS transport unavailable; refusing insecure HTTP downgrade"
+    end
     local good, response = pcall(requests.get, url, {
         timeout = 25,
         headers = { ["Accept"] = "application/json, text/plain, */*" }
