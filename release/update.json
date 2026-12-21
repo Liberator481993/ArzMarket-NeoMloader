@@ -5,8 +5,8 @@
   "client_size": 23079,
   "client_sha256": "602bf9d73a58caef94e70425f4263996459330ac34358e1360a8d65d4730ef7a",
   "changelog": "0.1.3: corrected release SHA-256 checksums; one-tap diagnostic copy in client Logs and /arzlogcopy for updater diagnostics.",
-  "updater_version": "1.2.2",
+  "updater_version": "1.2.3",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 13957,
-  "updater_sha256": "e14605d85f4500f8d0f9f8a5f65049e5b59c1151608006c021448f650e18a588"
+  "updater_size": 14151,
+  "updater_sha256": "f2f9700fe2f4b96c737109b191b689b5516ab6faec1cd1824809b09d316dc304"
 }
