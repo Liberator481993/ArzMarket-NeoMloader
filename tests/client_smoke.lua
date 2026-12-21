@@ -119,6 +119,7 @@ local mock_imgui = {
 }
 
 local mock_sampev = { INTERFACE = { INCOMING_PACKETS = {} } }
+package.loaded["samp.events"] = mock_sampev
 package.preload["samp.events"] = function() return mock_sampev end
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
