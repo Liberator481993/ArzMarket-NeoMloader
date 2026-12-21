@@ -349,6 +349,7 @@ packet_values = { 220, 18, #outgoing_cef_text, outgoing_cef_text }
 packet_read_index = 3
 event_handlers.onSendPacket(220, packet_bs)
 assert(packet_read_index == 3, "outgoing CEF parser did not restore the shared BitStream offset")
+client.tick() -- run the queued Marketplace refresh, as the real NeoMloader frame loop does
 local outgoing_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
 assert(outgoing_auth_file, "outgoing CEF game auth was not persisted")
 local outgoing_auth_contents = outgoing_auth_file:read("*a")
