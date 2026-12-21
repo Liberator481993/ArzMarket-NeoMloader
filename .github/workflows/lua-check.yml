@@ -27,9 +27,13 @@ jobs:
         run: |
           luajit -e "assert(loadfile('ArzMarket_Updater.lua'))"
           luajit -e "assert(loadfile('release/ArzMarket_Neo.lua'))"
-      - name: Assert packet-capture code is absent from active client
+      - name: Assert bounded RakLua token capture
         run: |
-          ! grep -Eq 'scan_raw_packet_for_token|install_game_token_capture|capture_game_api_token|addEventHandler.*onReceivePacket|RakLua' release/ArzMarket_Neo.lua
+          grep -q 'local function install_game_token_capture' release/ArzMarket_Neo.lua
+          grep -q 'if tonumber(id) ~= 220 then return end' release/ArzMarket_Neo.lua
+          grep -q 'if sub ~= 17 then return nil, sub end' release/ArzMarket_Neo.lua
+          grep -q 'event.api.setToken' release/ArzMarket_Neo.lua
+          ! grep -q 'scan_raw_packet_for_token' release/ArzMarket_Neo.lua
       - name: Run mocked NeoMloader client smoke test
         run: luajit tests/client_smoke.lua
       - name: Validate release manifest and checksum
