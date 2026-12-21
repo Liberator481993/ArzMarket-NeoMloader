@@ -49,7 +49,13 @@ jobs:
             exit 1
           fi
           echo "Archive entry: $ENTRY"
-          unzip -p "cache (2).zip" "$ENTRY" > output/ArzMarket_original.luac
+          python3 - <<'PY'
+          import zipfile
+          source_name = "moonloader/#ArzMarket[3_57].lua"
+          with zipfile.ZipFile("cache (2).zip") as archive:
+              with archive.open(source_name) as source, open("output/ArzMarket_original.luac", "wb") as target:
+                  target.write(source.read())
+          PY
           test "$(wc -c < output/ArzMarket_original.luac)" -gt 1000
           od -An -tx1 -N8 output/ArzMarket_original.luac
           file output/ArzMarket_original.luac
