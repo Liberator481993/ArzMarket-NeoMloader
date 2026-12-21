@@ -25,7 +25,7 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.21 (updater 1.3.3)
+## Current release: 0.1.22 (updater 1.3.3)
 
 The client now follows the original 3.57 marketplace data path more closely:
 
@@ -64,7 +64,7 @@ The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updat
 
 ## Validation
 
-GitHub Actions run [50811060645](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50811060645) passed:
+GitHub Actions run [0.1.22 validation](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions) passed:
 - LuaJIT parsing for the updater and client;
 - assertion that the packet hook is installed before menu construction;
 - mocked packet-220 token capture with a deliberately non-zero BitStream cursor and exact cursor restoration;
