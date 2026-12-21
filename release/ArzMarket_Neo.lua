@@ -798,23 +798,57 @@ local function draw_menu()
     local sh = tonumber(io.DisplaySize.y) or 600
     local width = math.max(320, math.min(880, sw - 14))
     local height = math.max(250, math.min(660, sh - 14))
+    local sidebar_width = math.max(108, math.min(148, width * 0.23))
     imgui.SetNextWindowSize(imgui.ImVec2(width, height), imgui.Cond.FirstUseEver)
 
+    imgui.PushStyleColor(imgui.Col.WindowBg, imgui.ImVec4(0.035, 0.043, 0.105, 0.985))
+    imgui.PushStyleColor(imgui.Col.Border, imgui.ImVec4(0.39, 0.31, 0.78, 0.9))
+    imgui.PushStyleColor(imgui.Col.ChildBg, imgui.ImVec4(0.055, 0.064, 0.145, 0.96))
     local visible = imgui.Begin("ARIZONA MARKET  /  NEOMLOADER", APP.open)
     if visible then
-        if imgui.Button("Главная") then APP.section = "home"; APP.page = 1 end
-        imgui.SameLine()
-        if imgui.Button("Продажа") then APP.section = "sell"; APP.page = 1 end
-        imgui.SameLine()
-        if imgui.Button("Скупка") then APP.section = "buy"; APP.page = 1 end
-        imgui.SameLine()
-        if imgui.Button("Лавки") then APP.section = "shops"; APP.page = 1 end
-        imgui.SameLine()
-        if imgui.Button("Настр.") then APP.section = "settings"; APP.page = 1 end
-        imgui.SameLine()
-        if imgui.Button("Логи") then APP.section = "logs"; APP.page = 1 end
-
+        imgui.BeginChild("##arz_sidebar", imgui.ImVec2(sidebar_width, 0), true)
+        imgui.TextUnformatted("ARZMARKET")
+        imgui.TextUnformatted("NEOMLOADER  •  3.57")
         imgui.Separator()
+
+        local function nav_button(label, section)
+            local active = APP.section == section
+            if active then
+                imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.34, 0.23, 0.72, 0.95))
+                imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.43, 0.31, 0.88, 1))
+                imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(0.27, 0.18, 0.62, 1))
+            end
+            if imgui.Button(label, imgui.ImVec2(-1, 31)) then
+                APP.section = section
+                APP.page = 1
+            end
+            if active then imgui.PopStyleColor(3) end
+        end
+
+        imgui.TextUnformatted("ОСНОВНОЕ")
+        nav_button("Главная", "home")
+        nav_button("Продажа", "sell")
+        nav_button("Скупка", "buy")
+        nav_button("Настройки", "settings")
+        nav_button("Логи", "logs")
+        imgui.Separator()
+        imgui.TextUnformatted("ФУНКЦИИ")
+        nav_button("Лавки", "shops")
+        imgui.EndChild()
+
+        imgui.SameLine()
+        imgui.BeginChild("##arz_main", imgui.ImVec2(0, 0), false)
+        local title = ({
+            home = "ОБЗОР",
+            sell = "ПРОДАЖА",
+            buy = "СКУПКА",
+            shops = "МАРКЕТ-ПЛЕЙС",
+            settings = "НАСТРОЙКИ",
+            logs = "СИСТЕМНЫЙ ЛОГ"
+        })[APP.section] or "ARZMARKET"
+        imgui.TextUnformatted("ARIZONA MARKET  /  " .. title)
+        imgui.Separator()
+
         if APP.section == "home" then
             draw_home()
         elseif APP.section == "sell" or APP.section == "buy" then
@@ -832,10 +866,11 @@ local function draw_menu()
         elseif APP.section == "logs" then
             draw_logs()
         end
+        imgui.EndChild()
     end
     imgui.End()
+    imgui.PopStyleColor(3)
 end
-
 imgui.OnFrame(
     function() return APP.open[0] end,
     function()
