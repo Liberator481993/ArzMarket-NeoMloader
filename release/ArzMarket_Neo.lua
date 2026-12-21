@@ -4,7 +4,7 @@
   No image textures / AddImageRounded calls. Network is isolated in lua_thread.
 ]]
 
-local SCRIPT_VERSION = "0.1.29"
+local SCRIPT_VERSION = "0.1.30"
 local RAW_BASE = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MARKET_API = "https://api.arz.market/api/getMarketplace"
 local ITEMS_URL = RAW_BASE .. "/data/items.json"
@@ -59,7 +59,7 @@ local APP = {
     game_server_id = "",
     waiting_reason = nil,
     commands_registered = false,
-    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не используется", checked_at = "—", error = "—" }
+    cef_diag = { checked = false, module_status = "Не проверено", decode_status = "—", hook_status = "Не установлен", checked_at = "—", error = "—", raklua_status = "Не проверено", packet_callbacks = 0, packet_220_count = 0, last_packet_subid = "—", token_events = 0, parse_errors = 0 }
 }
 
 local LOG_PATH = "/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt"
@@ -101,6 +101,12 @@ local function build_diagnostic_report()
         "CEF module: " .. tostring(APP.cef_diag.module_status),
         "CEF decoder: " .. tostring(APP.cef_diag.decode_status),
         "CEF hook: " .. tostring(APP.cef_diag.hook_status),
+        "RakLua module: " .. tostring(APP.cef_diag.raklua_status),
+        "Packet callbacks (220): " .. tostring(APP.cef_diag.packet_callbacks),
+        "Packet 220 seen: " .. tostring(APP.cef_diag.packet_220_count),
+        "Packet 220 last sub-ID: " .. tostring(APP.cef_diag.last_packet_subid),
+        "CEF setToken events: " .. tostring(APP.cef_diag.token_events),
+        "Packet parser errors: " .. tostring(APP.cef_diag.parse_errors),
         "CEF check time: " .. tostring(APP.cef_diag.checked_at),
         "CEF diagnostic note: " .. tostring(APP.cef_diag.error),
         "Lua: " .. tostring(_VERSION),
@@ -279,6 +285,156 @@ local function apply_manual_game_auth()
         APP.last_api_http = "ожидание ключа Marketplace"
         APP.error = "Игровой токен сохранён. Подтверди ключ Marketplace во вкладке Аккаунт."
     end
+    return true
+end
+
+
+-- Capture the exact Arizona CEF auth event used by the original ArzMarket.
+-- NeoMloader's RakLua bridge dispatches onReceivePacket(id, BitStream).
+-- Only packet 220 is inspected; BitStream read offset is always restored.
+local function capture_game_api_token(payload)
+    if type(payload) ~= "string" or not payload:find("event.api.setToken", 1, true) then
+        return false
+    end
+    local token = payload:match('"token"%s*:%s*"([^"]+)"')
+    local server = payload:match('"server"%s*:%s*"?([0-9]+)"?')
+    if not token or not server then return false end
+    if token == APP.game_api_token and server == APP.game_server_id then return true end
+    if not save_game_auth(token, server) then
+        log("CEF setToken найден, но локальная авторизация не прошла проверку формата")
+        return false
+    end
+    APP.game_api_token, APP.game_server_id, APP.auth_ready = token, server, true
+    APP.auth_status = "Игровая авторизация получена автоматически"
+    APP.status = "Игровая авторизация получена"
+    APP.error = ""
+    APP.waiting_reason = nil
+    APP.cef_diag.token_events = APP.cef_diag.token_events + 1
+    log("event.api.setToken получен; сервер " .. server .. "; значение токена скрыто")
+    if APP.marketplace_auth_ready and type(refresh_marketplace) == "function" then
+        refresh_marketplace()
+    end
+    return true
+end
+
+local function install_game_token_capture()
+    local d = APP.cef_diag
+    if d.hook_status == "Установлен" then return true end
+
+    local rak_ok, rak_module = pcall(require, "RakLua")
+    if not rak_ok then
+        d.raklua_status = "Не загружен"
+        d.hook_status = "Не установлен"
+        d.error = "require(RakLua): " .. tostring(rak_module)
+        log("Автополучение токена: RakLua недоступен; " .. tostring(rak_module))
+        return false
+    end
+    d.raklua_status = type(rak_module) == "table" and "Загружен" or "Загружен (неизвестный формат)"
+
+    local required = {
+        { "addEventHandler", addEventHandler },
+        { "ReadInt8", raknetBitStreamReadInt8 },
+        { "ReadInt16", raknetBitStreamReadInt16 },
+        { "ReadString", raknetBitStreamReadString },
+        { "GetReadOffset", raknetBitStreamGetReadOffset },
+        { "SetReadOffset", raknetBitStreamSetReadOffset }
+    }
+    for _, item in ipairs(required) do
+        if type(item[2]) ~= "function" then
+            d.hook_status = "Не установлен"
+            d.decode_status = "Нет " .. item[1]
+            d.error = "NeoMloader RakLua API неполон; отсутствует " .. item[1]
+            log("Автополучение токена: отсутствует API " .. item[1])
+            return false
+        end
+    end
+    d.decode_status = "RakLua BitStream API доступен"
+
+    local function on_receive_packet(id, bs)
+        if tonumber(id) ~= 220 then return end
+        d.packet_callbacks = d.packet_callbacks + 1
+        d.packet_220_count = d.packet_220_count + 1
+        if not bs or bs == 0 then return end
+
+        local get_offset = raknetBitStreamGetReadOffset
+        local set_offset = raknetBitStreamSetReadOffset
+        local got_offset, original_offset = pcall(get_offset, bs)
+        original_offset = got_offset and tonumber(original_offset) or nil
+        if original_offset == nil then
+            d.parse_errors = d.parse_errors + 1
+            return
+        end
+
+        local read_ok, payload, sub_id = pcall(function()
+            local rewind_ok, rewind_result = pcall(set_offset, bs, 0)
+            if not rewind_ok or rewind_result == false then error("rewind failed") end
+
+            local first = tonumber(raknetBitStreamReadInt8(bs))
+            if first == nil then error("empty packet 220") end
+            first = first % 256
+            local sub
+            if first == 220 then
+                sub = tonumber(raknetBitStreamReadInt8(bs))
+            else
+                -- Some Android bridges expose the packet body without its ID.
+                sub = first
+            end
+            if sub == nil then error("missing Arizona sub-ID") end
+            sub = sub % 256
+            d.last_packet_subid = tostring(sub)
+            if sub ~= 17 then return nil, sub end
+
+            if type(raknetBitStreamIgnoreBits) == "function" then
+                raknetBitStreamIgnoreBits(bs, 32)
+            else
+                for _ = 1, 4 do
+                    if raknetBitStreamReadInt8(bs) == nil then error("truncated server field") end
+                end
+            end
+            local length = tonumber(raknetBitStreamReadInt16(bs)) or 0
+            local encoded = tonumber(raknetBitStreamReadInt8(bs)) or 0
+            if length < 1 or length > 65535 then error("invalid CEF text length") end
+            local value
+            if encoded == 0 then
+                value = raknetBitStreamReadString(bs, length)
+            else
+                if type(raknetBitStreamDecodeString) ~= "function" then
+                    error("Arizona encoded-string decoder unavailable")
+                end
+                value = raknetBitStreamDecodeString(bs, length + encoded)
+            end
+            if type(value) ~= "string" then error("CEF text decode returned no string") end
+            return value, sub
+        end)
+
+        local restored, restore_result = pcall(set_offset, bs, original_offset)
+        if not restored or restore_result == false then
+            d.parse_errors = d.parse_errors + 1
+            log("Packet 220: не удалось восстановить read offset; пакет не изменялся намеренно")
+            return
+        end
+        if not read_ok then
+            d.parse_errors = d.parse_errors + 1
+            return
+        end
+        if sub_id == 17 and type(payload) == "string" then
+            if payload:find("event.api.setToken", 1, true) then
+                capture_game_api_token(payload)
+            end
+        end
+    end
+
+    local hook_ok, hook_err = pcall(addEventHandler, "onReceivePacket", on_receive_packet)
+    if not hook_ok then
+        d.hook_status = "Не установлен"
+        d.error = "onReceivePacket: " .. tostring(hook_err)
+        log("Не удалось зарегистрировать onReceivePacket: " .. tostring(hook_err))
+        return false
+    end
+
+    d.hook_status = "Установлен"
+    d.error = "Ожидаю Arizona packet 220 / subID 17 с event.api.setToken. Токен не записывается в лог."
+    log("RakLua onReceivePacket установлен; обработка ограничена packet 220 / subID 17")
     return true
 end
 
@@ -722,9 +878,9 @@ refresh_marketplace = function()
         APP.loading = false
         APP.last_api_http = "ожидание токена"
         APP.status = "Ожидание авторизации игры"
-        APP.error = "Введи игровой API-токен и ID сервера во вкладке Аккаунт."
+        APP.error = "Дождись входа на сервер Arizona для автоматической авторизации или введи токен вручную во вкладке Аккаунт."
         if APP.waiting_reason ~= "game-token" then
-            log("Ожидаю ручной ввод игрового API-токена")
+            log("Ожидаю автоматическое событие event.api.setToken или ручной ввод игрового API-токена")
         end
         APP.waiting_reason = "game-token"
         return
@@ -986,46 +1142,31 @@ local function check_cef_interfaces()
     local d = APP.cef_diag
     d.checked = true
     d.checked_at = os.date("%Y-%m-%d %H:%M:%S")
-    d.module_status = "Недоступен"
-    d.decode_status = "—"
-    d.hook_status = "Не установлен"
-    d.error = "Модуль arizona-events не подтверждён для Android NeoMloader"
-
-    local ok, module = pcall(require, "arizona-events")
-    if not ok then
-        d.module_status = "Не загружен"
-        d.error = "require(arizona-events): " .. tostring(module)
-    elseif type(module) ~= "table" then
-        d.module_status = "Найден, но неизвестный формат"
-        d.error = "Модуль вернул значение типа " .. type(module)
-    else
-        d.module_status = "Загружен (совместимость Android не подтверждена)"
-        d.decode_status = type(module.decode) == "function" and "Функция decode есть" or "Функции decode нет"
-        if type(module.decode) == "function" then
-            d.error = "Обнаружен только интерфейс модуля. Android callback API не подтверждён; события не перехватываются."
-        else
-            d.error = "У модуля отсутствует decode; CEF-события не перехватываются."
-        end
-    end
-
-    log("CEF diagnostics: module=" .. d.module_status .. "; decoder=" .. d.decode_status ..
-        "; hook not installed; token payloads are never inspected")
+    install_game_token_capture()
+    log("Authorization diagnostics: RakLua=" .. d.raklua_status ..
+        "; packet hook=" .. d.hook_status ..
+        "; packet220=" .. tostring(d.packet_220_count) ..
+        "; lastSubId=" .. d.last_packet_subid ..
+        "; setTokenEvents=" .. tostring(d.token_events) ..
+        "; token values are never logged")
 end
 
 local function draw_auth_diagnostics()
     local d = APP.cef_diag
     imgui.TextUnformatted("ДИАГНОСТИКА ИГРОВОЙ АВТОРИЗАЦИИ")
     imgui.Separator()
-    imgui.TextUnformatted("Проверка безопасная: значения токенов, пакеты и содержимое событий не читаются.")
-    imgui.TextUnformatted("Модуль arizona-events: " .. d.module_status)
-    imgui.TextUnformatted("Декодер CEF: " .. d.decode_status)
-    imgui.TextUnformatted("Перехват событий: " .. d.hook_status)
+    imgui.TextUnformatted("Автополучение использует RakLua onReceivePacket и проверяет только пакет 220 / subID 17.")
+    imgui.TextUnformatted("RakLua: " .. d.raklua_status)
+    imgui.TextUnformatted("BitStream: " .. d.decode_status)
+    imgui.TextUnformatted("Перехват onReceivePacket: " .. d.hook_status)
+    imgui.TextUnformatted("Пакетов 220: " .. tostring(d.packet_220_count) .. " | последний subID: " .. d.last_packet_subid)
+    imgui.TextUnformatted("Событий setToken: " .. tostring(d.token_events) .. " | ошибок чтения: " .. tostring(d.parse_errors))
     imgui.TextUnformatted("Последняя проверка: " .. d.checked_at)
     if d.error ~= "—" then imgui.TextUnformatted("Примечание: " .. d.error) end
     imgui.Separator()
-    if imgui.Button("Проверить интерфейсы") then check_cef_interfaces() end
-    imgui.TextUnformatted("Важно: наличие desktop-модуля само по себе не означает совместимость с NeoMloader.")
-    imgui.TextUnformatted("Событие event.api.setToken пока не подтверждено на Android; токен автоматически не извлекается.")
+    if imgui.Button("Проверить / включить перехват") then check_cef_interfaces() end
+    imgui.TextUnformatted("Токен сохраняется локально в ArzMarketAuth.json и никогда не выводится в лог.")
+    imgui.TextUnformatted("Если subID 17 не приходит на Android, диагностика покажет фактические номера пакетов 220.")
     imgui.TextUnformatted("Подробности проверки сохраняются в LogArz.txt.")
 end
 
@@ -1195,6 +1336,9 @@ local function register_commands()
     APP.commands_registered = all_ok
     return all_ok
 end
+
+-- Install the packet observer before registering UI commands.
+install_game_token_capture()
 
 -- Some loaders expose chat functions only after the game API is ready.
 register_commands()
