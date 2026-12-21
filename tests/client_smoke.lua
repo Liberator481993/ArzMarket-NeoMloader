@@ -98,6 +98,7 @@ local new = {
     })
 }
 
+local event_handlers = {}
 local frame_condition, frame_draw
 local drawn_text = {}
 local click_target
@@ -167,7 +168,6 @@ local packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_
 local packet_read_index = 1
 local packet_values = { 220, 17, 42, #packet_text, 0 }
 local packet_bs = {}
-local event_handlers = {}
 local cef_emulations = {}
 raknetNewBitStream = function() return {} end
 raknetBitStreamWriteInt8 = function(bs, value) bs[#bs + 1] = value end
