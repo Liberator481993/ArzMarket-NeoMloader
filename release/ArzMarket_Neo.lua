@@ -46,6 +46,8 @@ local APP = {
     auth_ready = false,
     game_api_token = "",
     game_server_id = "",
+    packet_callback_count = 0,
+    packet_id_samples = {},
     arizona_packet_count = 0,
     cef_display_count = 0,
     packet_text_seen = false
@@ -83,6 +85,8 @@ local function build_diagnostic_report()
         "API records: " .. tostring(APP.last_api_records),
         "Records with LavkaUid: " .. tostring(APP.last_api_lavkas),
         "API sample keys: " .. tostring(APP.last_api_sample_keys),
+        "onReceivePacket callbacks: " .. tostring(APP.packet_callback_count),
+        "onReceivePacket sample IDs: " .. tostring(table.concat(APP.packet_id_samples, ", ")),
         "Arizona packet 220 seen: " .. tostring(APP.arizona_packet_count),
         "Arizona onArizonaDisplay: " .. tostring(APP.cef_display_count),
         "Lua: " .. tostring(_VERSION),
@@ -273,7 +277,18 @@ local function install_game_token_capture()
     -- Arizona sub-ID. onArizonaDisplay is sub-ID 17:
     -- u32 server_id, u16 text_length, u8 encoded, then string data.
     local function on_receive_packet(id, bs)
-        if tonumber(id) ~= 220 or not bs or bs == 0 then return end
+        APP.packet_callback_count = APP.packet_callback_count + 1
+        if #APP.packet_id_samples < 12 then
+            local sample = tostring(id) .. "/" .. type(bs)
+            APP.packet_id_samples[#APP.packet_id_samples + 1] = sample
+            log("onReceivePacket callback: id=" .. tostring(id) .. ", bs=" .. type(bs))
+        end
+        if tonumber(id) ~= 220 then return end
+        APP.arizona_packet_count = APP.arizona_packet_count + 1
+        if not bs or bs == 0 then
+            log("Arizona packet 220 callback без BitStream")
+            return
+        end
 
         local get_offset = raknetBitStreamGetReadOffset
         local set_offset = raknetBitStreamSetReadOffset
@@ -286,8 +301,6 @@ local function install_game_token_capture()
         local read_ok, sub_id, payload = pcall(function()
             raknetBitStreamIgnoreBits(bs, 8)
             local sub = tonumber(raknetBitStreamReadInt8(bs)) or -1
-            APP.arizona_packet_count = APP.arizona_packet_count + 1
-
             if sub ~= 17 then
                 APP.arizona_subids = APP.arizona_subids or {}
                 local count = (APP.arizona_subids[sub] or 0) + 1
