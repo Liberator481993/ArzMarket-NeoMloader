@@ -120,7 +120,16 @@ local function run_client(dir)
         return
     end
     local ok, run_err = pcall(chunk)
-    if not ok then log("Client startup error: " .. tostring(run_err)) end
+    if not ok then
+        log("Client load error: " .. tostring(run_err))
+        return
+    end
+    -- Most MoonLoader-style clients expose main() after their file chunk is loaded.
+    -- Call it when present; otherwise the chunk's top-level startup is sufficient.
+    if type(_G.main) == "function" then
+        local main_ok, main_err = pcall(_G.main)
+        if not main_ok then log("Client main() error: " .. tostring(main_err)) end
+    end
 end
 
 local function check_update(dir)
