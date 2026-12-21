@@ -3,10 +3,10 @@
   "version": "0.1.14",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
   "client_size": 40284,
-  "client_sha256": "5f4692b108b8107eb04796c66f15eb7dede1625a50f941c2807b56e36310eda1",
+  "client_sha256": "3a1bc23ecffe603e15eb82d674608b9877c68e1ffcb6ed45454c7b6c6fb942d7",
   "changelog": "Add packet-hook callback diagnostics and prevent duplicate updater bootstraps in one NeoMloader Lua VM.",
   "updater_version": "1.3.1",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
   "updater_size": 16792,
-  "updater_sha256": "10a83d28dfd8bde609d61c4e600628a06cb66906aa7137216d1a37b0df912ee0"
+  "updater_sha256": "b8937f4d425b209923155fc699380b3ded137d54c3de99dd501647153f0813df"
 }
