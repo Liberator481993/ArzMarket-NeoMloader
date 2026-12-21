@@ -129,6 +129,16 @@ package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
 
+local original_print = print
+local captured_logs = {}
+print = function(...)
+    local parts = {}
+    for i = 1, select("#", ...) do
+        parts[#parts + 1] = tostring(select(i, ...))
+    end
+    captured_logs[#captured_logs + 1] = table.concat(parts, "\\t")
+end
+
 local packet_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_GAME_TOKEN","server":42}`)'
 local packet_reads = { 17, #packet_text, 0 }
 local packet_read_index = 0
@@ -215,6 +225,14 @@ assert(packet_id_skipped and packet_payload_skip_seen,
 mock_sampev.onArzMarketTokenPacket(packet_args[1])
 client.tick()
 
+local diagnostic_log = table.concat(captured_logs, "\\n")
+assert(diagnostic_log:find("packet_text safe sample:", 1, true),
+    "sanitized packet_text sample was not logged")
+assert(diagnostic_log:find('"token":"[REDACTED]"', 1, true),
+    "token field was not redacted in packet_text sample")
+assert(not diagnostic_log:find("SMOKE_GAME_TOKEN", 1, true),
+    "game API token leaked into diagnostics")
+
 assert(request_count.last_url == "https://api.arz.market/api/getMarketplace/-1",
     "client did not call the original marketplace endpoint")
 assert(request_count.last_body:find('"authToken":"SMOKE_GAME_TOKEN"', 1, true),
@@ -275,5 +293,6 @@ assert(empty_text:find("Лавок: 0", 1, true), "empty original feed was not r
 commands.crr()
 assert(frame_condition() == false, "menu did not close")
 
+print = original_print
 print("CLIENT_SMOKE_OK")
 print("offers: sale=1 buy=1; lavkas=1; HTTP market calls=" .. request_count.market)
