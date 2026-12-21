@@ -537,7 +537,6 @@ local function install_game_token_capture()
     end
     APP.packet_hook_installed = true
     log("Перехват игрового API-токена подключён: Arizona packet 220 / onArizonaDisplay (subId 17)")
-    APP.packet_hook_installed = true
     return true
 end
 
