@@ -7,7 +7,7 @@
 
 local REPO_RAW = "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main"
 local MANIFEST_URL = REPO_RAW .. "/release/update.json"
-local CLIENT_NAME = "ArzMarket_Neo.lua"
+local CLIENT_NAME = "lib/ArzMarket_Neo.lua"
 local CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 local function log(s)
@@ -16,8 +16,23 @@ end
 
 local function get_dir()
     local ok, script = pcall(thisScript)
-    if ok and script and script.path then
-        return script.path:match("^(.*)[/\\][^/\\]+$") or "."
+    if ok and script then
+        local path = script.path or script.filename
+        if type(path) == "string" then
+            local dir = path:match("^(.*)[/\\][^/\\]+$")
+            if dir and dir ~= "" then return dir end
+        end
+    end
+
+    local info = debug.getinfo(1, "S")
+    local source = info and info.source or ""
+    if source:sub(1, 1) == "@" then source = source:sub(2) end
+    local dir = source:match("^(.*)[/\\][^/\\]+$")
+    if dir and dir ~= "" then return dir end
+
+    if type(getWorkingDirectory) == "function" then
+        local good, cwd = pcall(getWorkingDirectory)
+        if good and type(cwd) == "string" and cwd ~= "" then return cwd end
     end
     return "."
 end
@@ -77,6 +92,44 @@ local function decode_json(raw)
     return value
 end
 
+local function ensure_client_directory(dir)
+    local target_dir = join(dir, "lib")
+    local ok, lfs = pcall(require, "lfs")
+    if not ok or not lfs or type(lfs.attributes) ~= "function" or type(lfs.mkdir) ~= "function" then
+        return nil, "NeoMloader lfs module unavailable; cannot safely create lib directory"
+    end
+
+    local attrs = lfs.attributes(target_dir)
+    if attrs and attrs.mode == "directory" then
+        return target_dir
+    end
+
+    local made, err = lfs.mkdir(target_dir)
+    if made then return target_dir end
+    attrs = lfs.attributes(target_dir)
+    if attrs and attrs.mode == "directory" then return target_dir end
+    return nil, "cannot create client directory: " .. tostring(err)
+end
+
+local function disable_legacy_clients(dir)
+    local old_names = { "ArzMarket_NeoMloader.lua", "ArzMarket_Neo.lua" }
+    for _, name in ipairs(old_names) do
+        local old_path = join(dir, name)
+        if read_all(old_path) then
+            local disabled_path = old_path .. ".disabled"
+            if read_all(disabled_path) then
+                disabled_path = old_path .. ".disabled." .. tostring(os.time())
+            end
+            local moved, err = os.rename(old_path, disabled_path)
+            if moved then
+                log("Legacy client disabled: " .. name)
+            else
+                log("Could not disable legacy client " .. name .. ": " .. tostring(err))
+            end
+        end
+    end
+end
+
 local function install_client(dir, manifest)
     if type(manifest.client_url) ~= "string" or manifest.client_url:sub(1, 8) ~= "https://" then
         return false, "manifest client_url must be HTTPS"
@@ -108,7 +161,9 @@ local function install_client(dir, manifest)
         return false, "client SHA-256 mismatch"
     end
 
-    local target = join(dir, CLIENT_NAME)
+    local client_dir, dir_err = ensure_client_directory(dir)
+    if not client_dir then return false, tostring(dir_err) end
+    local target = join(client_dir, "ArzMarket_Neo.lua")
     local temp = target .. ".download"
     local backup = target .. ".backup"
     local ok, write_err = write_all(temp, body)
@@ -275,6 +330,7 @@ end
 function main()
     wait(1500)
     local dir = get_dir()
+    disable_legacy_clients(dir)
     check_update(dir)
     run_client(dir)
     while true do
