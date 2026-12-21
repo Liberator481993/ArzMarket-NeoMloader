@@ -24,17 +24,19 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.28 (updater 1.3.4)
+## Current release: 0.1.30 (updater 1.3.4)
 
-- Replaces packet-driven game-token capture with explicit user entry in the Аккаунт panel.
-- Saves the entered game API token and server ID locally in `ArzMarketAuth.json`; the token is never displayed in logs or diagnostics.
-- Removes RakLua packet hooks, raw-packet scanning, CEF packet parsing, and packet-hook retry logic from the active client.
-- Keeps the Marketplace key flow, API request body, read-only marketplace browser, and automatic updater.
+- Restores automatic game-token capture through the NeoMloader `RakLua` `onReceivePacket` bridge.
+- Inspects only Arizona packet 220 and the verified CEF Display sub-ID 17; restores the BitStream read cursor after parsing.
+- Saves the game API token and server ID locally in `ArzMarketAuth.json`; token values are never written to logs or diagnostics.
+- Keeps manual token entry as a fallback if the Android client does not deliver the original CEF event.
+- Diagnostics show packet 220/sub-ID counters so an Android protocol difference can be identified without dumping packet contents.
+- Keeps the Marketplace key flow, original authenticated API request body, read-only marketplace browser, and automatic updater.
 - Adds a clear-token action that removes the local game-auth file and clears in-memory credentials.
 
 **Important:** only enter a game API token if you obtained it through a method authorized by the game/API provider. The client sends it to the configured ArzMarket API endpoint as `authToken`.
 
-The account screen and key validation are implemented, but real device authorization, live marketplace results, original purchase/sale actions, and pixel-perfect UI parity are not yet device-verified.
+The automatic packet hook and parser are covered by mocked BitStream tests. Real device token delivery, live marketplace results, original purchase/sale actions, and pixel-perfect UI parity still require an in-game check.
 
 ## Automatic updates
 
@@ -49,7 +51,7 @@ The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updat
 
 ## Validation
 
-The automated smoke test verifies manual token/server entry, local persistence, Marketplace key validation, authenticated request-body construction, token redaction from logs, and credential clearing. Build checks also validate LuaJIT syntax and exact release sizes/SHA-256.
+The automated smoke test verifies packet 220/sub-ID 17 token capture, BitStream cursor restoration, manual token fallback, local persistence, Marketplace key validation, authenticated request-body construction, token redaction from logs, and credential clearing. Build checks also validate LuaJIT syntax and exact release sizes/SHA-256.
 
 These are mock-runtime and build results, not proof of behavior inside the user's game process. Live API access, server authorization, and touch layout still require a device check.
 

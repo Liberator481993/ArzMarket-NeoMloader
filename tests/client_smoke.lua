@@ -95,7 +95,35 @@ local mock_imgui = {
 package.preload["mimgui"] = function() return mock_imgui end
 package.preload["requests"] = function() return mock_requests end
 package.preload["cjson"] = function() return mock_json end
--- No RakLua or packet callback API is provided: the client must not require either.
+package.preload["RakLua"] = function() return {} end
+local packet_handlers = {}
+addEventHandler = function(name, callback)
+    assert(type(callback) == "function")
+    packet_handlers[name] = callback
+end
+raknetBitStreamGetReadOffset = function(bs) return bs.offset end
+raknetBitStreamSetReadOffset = function(bs, offset) bs.offset = offset; return true end
+raknetBitStreamIgnoreBits = function(bs, bits) bs.offset = bs.offset + bits / 8 end
+raknetBitStreamReadInt8 = function(bs)
+    local value = bs.data:byte(bs.offset + 1)
+    if value == nil then error("read past end") end
+    bs.offset = bs.offset + 1
+    return value
+end
+raknetBitStreamReadInt16 = function(bs)
+    local a = raknetBitStreamReadInt8(bs)
+    local b = raknetBitStreamReadInt8(bs)
+    return a + b * 256
+end
+raknetBitStreamReadString = function(bs, length)
+    local value = bs.data:sub(bs.offset + 1, bs.offset + length)
+    bs.offset = bs.offset + length
+    return value
+end
+raknetBitStreamDecodeString = function(bs, length)
+    return raknetBitStreamReadString(bs, length)
+end
+-- Mock NeoMloader RakLua registration and BitStream API for deterministic capture tests.
 thisScript = function() return { path = test_dir .. "/lib/ArzMarket_Neo.lua" } end
 local commands, game_ready = {}, false
 sampRegisterChatCommand = function(name, fn) assert(game_ready); commands[name]=fn end
@@ -107,6 +135,24 @@ local chunk,err=loadfile("release/ArzMarket_Neo.lua")
 assert(chunk,"client parse failed: "..tostring(err))
 local client=chunk()
 assert(type(client)=="table" and type(client.tick)=="function","missing tick")
+assert(type(packet_handlers.onReceivePacket)=="function","RakLua packet hook was not installed")
+local non_target_packet = { data = string.char(220,17), offset = 0 }
+packet_handlers.onReceivePacket(221, non_target_packet)
+assert(non_target_packet.offset==0,"non-target packet was read")
+local ignored_packet = { data = string.char(220,161), offset = 0 }
+packet_handlers.onReceivePacket(220, ignored_packet)
+assert(ignored_packet.offset==0,"non-CEF packet BitStream offset was not restored")
+local captured_payload = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_CAPTURED_TOKEN","server":42}`)';
+local packet_data = string.char(220,17,0,0,0,0,#captured_payload % 256,math.floor(#captured_payload / 256),0) .. captured_payload
+local packet_stream = { data = packet_data, offset = 0 }
+packet_handlers.onReceivePacket(220, packet_stream)
+assert(packet_stream.offset==0,"packet BitStream read offset was not restored")
+assert(ignored_packet.offset==0,"ignored packet changed its BitStream offset")
+local captured_auth=io.open(test_dir.."/lib/ArzMarketAuth.json","rb")
+assert(captured_auth,"CEF token event did not persist local auth")
+local captured_text=captured_auth:read("*a"); captured_auth:close()
+assert(captured_text:find("SMOKE_CAPTURED_TOKEN",1,true),"CEF token was not saved")
+assert(captured_text:find('"server":"42"',1,true),"CEF server ID was not saved")
 assert(next(commands)==nil,"chat commands registered too early")
 assert(type(frame_condition)=="function" and type(frame_draw)=="function","mimgui frame missing")
 game_ready=true
@@ -134,6 +180,7 @@ assert(calls.last_body:find('"authClient":"SMOKE_PREMIUM_KEY"',1,true),"marketpl
 assert(calls.last_headers["Content-Type"]=="application/json","marketplace JSON header missing")
 local joined=table.concat(logs,"\n")
 assert(not joined:find("SMOKE_MANUAL_GAME_TOKEN",1,true),"game token leaked into logs")
+assert(not joined:find("SMOKE_CAPTURED_TOKEN",1,true),"captured game token leaked into logs")
 assert(not joined:find("SMOKE_PREMIUM_KEY",1,true),"marketplace key leaked into logs")
 
 click_target="Удалить токен"
@@ -142,4 +189,4 @@ assert(io.open(test_dir.."/lib/ArzMarketAuth.json","rb")==nil,"clear-token did n
 assert(not joined:find("SMOKE_MANUAL_GAME_TOKEN",1,true),"token leaked into diagnostics")
 print=old_print
 print("CLIENT_SMOKE_OK")
-print("manual auth: saved, passed into API request, omitted from logs, and cleared")
+print("automatic packet capture + manual fallback: saved, passed into API request, omitted from logs, and cleared")
