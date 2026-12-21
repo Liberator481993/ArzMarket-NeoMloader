@@ -156,6 +156,9 @@ package.preload["RakLua"] = function()
     raklua_load_count = raklua_load_count + 1
     return { mock = true }
 end
+-- Ensure the test observes the client's explicit RakLua require instead of
+-- inheriting a module cached by an embedding runner.
+package.loaded["RakLua"] = nil
 
 local original_print = print
 local captured_logs = {}
