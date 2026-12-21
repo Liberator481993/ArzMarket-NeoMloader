@@ -1,6 +1,8 @@
 {
-  "enabled": false,
-  "version": "0.0.0",
+  "enabled": true,
+  "version": "0.1.0",
   "client_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/release/ArzMarket_Neo.lua",
-  "changelog": "Android client is not published yet."
+  "client_size": 21284,
+  "client_sha256": "afb95ee46ccbd1d316213498ac1dac1c07ed31ac954faf60a3e22afae7da9568",
+  "changelog": "Beta 0.1.0: Android-friendly live marketplace browser, buy/sell offer lists, lavka directory, item-name mapping, search and server filters. Transaction actions remain disabled pending runtime verification."
 }
