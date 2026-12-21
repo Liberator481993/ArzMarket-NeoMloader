@@ -181,7 +181,7 @@ client.tick()
 click_target = "Лавки"
 drawn_text = {}
 frame_draw()
-local object_map_text = table.concat(drawn_text, "\\n")
+local object_map_text = table.concat(drawn_text, "\n")
 assert(object_map_text:find("Найдено лавок: 1", 1, true), "object-map response was not normalized")
 assert(object_map_text:find("SmokeTester", 1, true), "object-map lavka owner was not rendered")
 
@@ -192,7 +192,7 @@ client.tick()
 click_target = "Главная"
 drawn_text = {}
 frame_draw()
-local empty_text = table.concat(drawn_text, "\\n")
+local empty_text = table.concat(drawn_text, "\n")
 assert(empty_text:find("Игроков в ответе: 0", 1, true), "empty wrapped response was not accepted")
 assert(empty_text:find("$.data [empty-array]", 1, true), "empty-array path was not reported")
 
