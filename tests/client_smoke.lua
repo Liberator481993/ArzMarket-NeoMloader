@@ -30,7 +30,7 @@ local item_map = {
 local mock_json = {
     decode = function(raw)
         if raw == "MOCK_ITEMS" then return item_map end
-        if raw == "MOCK_MARKET" then return feed end
+        if raw == "MOCK_MARKET" then return { data = feed } end
         error("unexpected mock JSON payload: " .. tostring(raw))
     end
 }
@@ -134,7 +134,8 @@ lua_thread = {
 
 local chunk, load_err = loadfile("release/ArzMarket_Neo.lua")
 assert(chunk, "client Lua failed to parse: " .. tostring(load_err))
-chunk()
+local client = chunk()
+assert(type(client) == "table" and type(client.tick) == "function", "client tick entrypoint missing")
 
 assert(type(commands.crr) == "function", "/crr was not registered")
 assert(type(commands.arzmarket) == "function", "/arzmarket alias was not registered")
@@ -143,6 +144,7 @@ assert(type(frame_condition) == "function" and type(frame_draw) == "function", "
 
 commands.crr()
 assert(frame_condition() == true, "menu did not open")
+client.tick()
 click_target = "Продажа"
 drawn_text = {}
 frame_draw()
