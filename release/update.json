@@ -7,6 +7,6 @@
   "changelog": "1.2.4: explicit bootstrap version and launch-stage diagnostics; logs client file discovery, compile and execution.",
   "updater_version": "1.2.4",
   "updater_url": "https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua",
-  "updater_size": 14688,
-  "updater_sha256": "a27db97230e2f3df7d80afbade28e36a64da4eab983b26e22c286996fca01331"
+  "updater_size": 14806,
+  "updater_sha256": "4ff744804617238a481f2aabcaea882964ea06e7bf9560f7260fd5012ee6773d"
 }
