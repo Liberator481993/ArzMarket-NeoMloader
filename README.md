@@ -10,7 +10,7 @@ Install **only** `ArzMarket_Updater.lua` into:
 
 [Download ArzMarket_Updater.lua](https://raw.githubusercontent.com/Liberator481993/ArzMarket-NeoMloader/main/ArzMarket_Updater.lua)
 
-[Download installer ZIP 0.1.10](https://raw.githubusercontent.com/Liberator481993/-ArzMarket-Builds/main/releases/ArzMarket-0.1.10-NeoMloader.zip)
+[Download installer ZIP 0.1.11](https://raw.githubusercontent.com/Liberator481993/-ArzMarket-Builds/main/releases/ArzMarket-0.1.11-NeoMloader.zip)
 
 Keep the updater in that folder. It downloads the current client and item map automatically from this repository's release manifest.
 
@@ -25,7 +25,7 @@ Client diagnostics are written to:
 
 `/sdcard/Android/media/com.arizona21.game.web/neomloader/LogArz.txt`
 
-## Current release: 0.1.10
+## Current release: 0.1.11
 
 The client now follows the original 3.57 marketplace data path more closely:
 
@@ -34,7 +34,7 @@ The client now follows the original 3.57 marketplace data path more closely:
 - Sends the original GET request to `https://api.arz.market/api/getMarketplace/<server>` with a JSON body containing `authKey`, `authToken`, `scriptVersion`, `serverId`, and `authClient`.
 - Reads offers from the original response's `list` field.
 - Uses an Android-friendly dark navy / violet sidebar layout instead of the earlier horizontal prototype.
-- Adds safe packet diagnostics: records byte count, compression flag and whether expected event/JSON fields were present, but never logs the packet text or token value.
+- Adds a short sanitized CEF event sample to diagnostics: sensitive token/auth fields are replaced with `[REDACTED]`; the raw token and unsanitized packet text are never logged.
 
 The game token is only used for the official Arizona marketplace API request and stored locally. It is not written to `LogArz.txt` or sent to GitHub. **Do not share `ArzMarketAuth.json`**; it contains the local game session token.
 
@@ -59,7 +59,7 @@ The client is installed under `lib/ArzMarket_Neo.lua` and is driven by the updat
 
 ## Validation
 
-GitHub Actions run [50786892134](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50786892134) passed:
+GitHub Actions run [50786892134](https://github.com/Liberator481993/ArzMarket-NeoMloader/actions/runs/50788069818) passed:
 - LuaJIT parsing for the updater and client;
 - mocked packet-220 token capture and local auth save;
 - assertion that the client calls the original `getMarketplace/-1` endpoint with a JSON GET body containing the captured token/server ID;
@@ -67,7 +67,7 @@ GitHub Actions run [50786892134](https://github.com/Liberator481993/ArzMarket-Ne
 - mocked sale/buy/lavka rendering;
 - manifest byte-size and SHA-256 validation.
 
-The installer ZIP [0.1.10](https://github.com/Liberator481993/-ArzMarket-Builds/blob/main/releases/ArzMarket-0.1.10-NeoMloader.zip) was also built and checked for ZIP integrity.
+The installer ZIP [0.1.11](https://github.com/Liberator481993/-ArzMarket-Builds/blob/main/releases/ArzMarket-0.1.11-NeoMloader.zip) was also built and checked for ZIP integrity.
 
 These are mock-runtime and build results, not proof of behavior inside the user's game process. NeoMloader packet delivery, actual CEF event timing, live API access and touch layout still require one device check.
 
