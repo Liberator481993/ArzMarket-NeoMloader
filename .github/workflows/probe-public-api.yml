@@ -1,0 +1,29 @@
+name: Probe public Arizona Market API
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/probe-public-api.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe public read-only endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/probe
+          probe() {
+            name="$1"; url="$2"
+            code=$(curl -sS -L --max-time 40 -o "/tmp/probe/$name.json" -w '%{http_code}' "$url" || true)
+            bytes=$(wc -c < "/tmp/probe/$name.json" 2>/dev/null || echo 0)
+            echo "ENDPOINT=$name HTTP=$code BYTES=$bytes"
+            python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); print("ROOT",type(d).__name__); print("KEYS",sorted(d)[:35] if isinstance(d,dict) else "-"); print("SERVERS",len(d.get("servers",[])) if isinstance(d,dict) else "-"); print("LISTINGS",len(d.get("listings",[])) if isinstance(d,dict) else "-"); a=d.get("listings",[]) if isinstance(d,dict) else []; print("LISTING_FIELDS",sorted(a[0]) if a and isinstance(a[0],dict) else "-")' "/tmp/probe/$name.json" || echo JSON_PARSE_FAILED
+          }
+          probe servers 'https://api.arizonamarket.fun/servers'
+          probe scheme 'https://api.arizonamarket.fun/scheme'
+          probe vicecity 'https://api.arizonamarket.fun/market?server=0&side=sell'
+          probe phoenix 'https://api.arizonamarket.fun/market?server=1&side=sell'
