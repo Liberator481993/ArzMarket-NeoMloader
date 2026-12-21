@@ -50,4 +50,11 @@ jobs:
           echo "=== ALTERNATE HOST CHECK ==="
           probe "docs_https" 'https://arizonamarket.fun/dev/api' env
           probe "docs_http" 'http://api.arizonamarket.fun/servers' env
+          echo "=== OFFICIAL ARZ.MARKET READ-ONLY ROUTE CHECK ==="
+          for mode in env direct; do
+            probe "arz_selected_$mode" 'https://api.arz.market/api/getSelectedMarketplace/-1' "$mode"
+            probe "arz_market_$mode" 'https://api.arz.market/api/getMarketplace/-1' "$mode"
+            probe "arz_market_root_$mode" 'https://api.arz.market/api/getMarketplace' "$mode"
+            probe "arz_reserve_$mode" 'https://reserve-api.arz.market/' "$mode"
+          done
           echo "=== END ==="
