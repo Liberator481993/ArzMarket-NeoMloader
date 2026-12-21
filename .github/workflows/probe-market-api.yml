@@ -1,6 +1,10 @@
 name: Probe original ArzMarket marketplace API
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-market-api.yml"
   workflow_dispatch:
 
 permissions:
