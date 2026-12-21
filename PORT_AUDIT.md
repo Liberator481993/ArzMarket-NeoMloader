@@ -57,3 +57,39 @@
 - The original main client is compiled LuaJIT bytecode. Full original UI/behavior parity requires source recovery/decompilation followed by manual Android-specific adaptation and verification.
 - The current client remains a clean-room read-only browser. Original login, premium/auth, buy/sell transaction flow, and the original GUI are not restored.
 - If the live endpoint returns zero records, code-side parser changes cannot create real listings; the server's actual response must be inspected first.
+
+
+## 0.1.9 — recovered original API and CEF auth path
+
+The original LuaJIT bytecode was recovered from `cache (2).zip` and decompiled using `jte/lua-decompiler v0.6.0`.
+
+Recovery facts:
+- Bytecode path: `moonloader/#ArzMarket[3_57].lua`.
+- Bytecode size: 797,076 bytes.
+- Bytecode SHA-256: `9cc3e9020b105dd9169cf0d0414ffba8151ddeb8ef327b0fb8c793f3d824dd96`.
+- Decompiled source size: 1,767,510 bytes.
+- Decompiled source SHA-256: `86e1823c7bb9016df270d30064e1b9e09d3c9ba6cbaf7d0bf8e880882554fae5`.
+- Successful recovery workflow: `50781953073`.
+
+Original market request recovered from the bytecode:
+- Hosts: `api.arz.market/api/getMarketplace`, `r-api.arz.market/api/getMarketplace`, and a Vercel fallback.
+- HTTP method: GET with a JSON request body.
+- Response offers: `decoded.list`; queue metadata: `decoded.queue`.
+- Body keys: `authKey`, `authToken`, `scriptVersion`, `serverId`, `authClient`.
+- The game session token is captured from Arizona CEF event `event.api.setToken`, transported inside SA-MP packet 220. The event data contains `token` and `server`.
+
+Why prior builds showed an empty market:
+- The old Android client queried `getSelectedMarketplace/-1`, which returned an empty JSON array in the live probe.
+- The original authenticated endpoint returned HTTP 400/401 when queried without a real game token/server context. Empty public feeds and auth failures are not equivalent to a parser bug.
+- 0.1.9 now listens for packet 220 through NeoMloader `samp.events`, persists the token locally, and issues the original GET-body request. The token is not emitted into diagnostics.
+
+0.1.9 implementation:
+- Added local `ArzMarketAuth.json` cache.
+- Added safe packet reader for packet 220 using NeoMloader `samp.events` / RakLua.
+- Added HTTP GET body support to the existing `requests` transport.
+- Replaced the incorrect public endpoint with the original authenticated endpoint and `list` response parsing.
+- Rebuilt the menu into a responsive left sidebar using navy/violet colors.
+
+Validation:
+- GitHub Actions run `50784034083` passed LuaJIT parsing, packet-220 token capture simulation, GET URL/body assertions, original `list` response parsing, object-map and empty-list cases, mocked UI rendering, and manifest size/SHA-256 checks.
+- No live Android runtime test has yet been performed. The next verification must confirm the CEF packet is seen in NeoMloader and the real API accepts the captured token. If the server requires non-empty premium keys (`authKey` / `authClient`), the remaining premium login flow still needs porting.
