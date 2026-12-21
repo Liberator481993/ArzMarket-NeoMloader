@@ -84,6 +84,9 @@ local APP = {
     rpc_220_seen = 0,
     rpc_220_subids = {},
     rpc_220_parse_errors = 0,
+    raw_packet_scan_count = 0,
+    raw_packet_scan_bytes = 0,
+    raw_packet_marker_hits = 0,
     waiting_reason = nil,
     commands_registered = false
 }
@@ -171,6 +174,9 @@ local function build_diagnostic_report()
         "Arizona RPC 220 seen: " .. tostring(APP.rpc_220_seen),
         "Arizona RPC 220 sub-ID counts: " .. summarize_subid_map(APP.rpc_220_subids),
         "Arizona RPC 220 parse errors: " .. tostring(APP.rpc_220_parse_errors),
+        "Raw packet scans: " .. tostring(APP.raw_packet_scan_count),
+        "Raw packet scan bytes: " .. tostring(APP.raw_packet_scan_bytes),
+        "Raw packet setToken marker hits: " .. tostring(APP.raw_packet_marker_hits),
         "Lua: " .. tostring(_VERSION),
         "",
         "EVENT LOG:"
@@ -531,6 +537,45 @@ local function install_game_token_capture()
         return raknetBitStreamDecodeString(bs, length + 1) or ""
     end
 
+    -- Scan the raw bytes of every incoming packet for the exact CEF auth
+    -- marker. Arizona Mobile builds may route the bootstrap through a different
+    -- packet/sub-ID than the desktop protocol. Never log raw packet contents.
+    local function scan_raw_packet_for_token(id, bs)
+        if not bs or bs == 0 then return end
+        local get_offset = raknetBitStreamGetReadOffset
+        local set_offset = raknetBitStreamSetReadOffset
+        local get_bits = raknetBitStreamGetNumberOfBitsUsed
+        if type(get_offset) ~= "function" or type(set_offset) ~= "function"
+            or type(get_bits) ~= "function" or type(raknetBitStreamReadString) ~= "function" then
+            return
+        end
+        local ok_bits, bits = pcall(get_bits, bs)
+        bits = ok_bits and tonumber(bits) or nil
+        if not bits or bits < 8 or bits > 1048576 then return end
+        local byte_count = math.floor((bits + 7) / 8)
+        local ok_offset, offset = pcall(get_offset, bs)
+        if not ok_offset or tonumber(offset) == nil then return end
+        offset = tonumber(offset)
+        if not pcall(set_offset, bs, 0) then return end
+        local ok_read, raw = pcall(raknetBitStreamReadString, bs, byte_count)
+        pcall(set_offset, bs, offset)
+        if not ok_read or type(raw) ~= "string" or raw == "" then return end
+        APP.raw_packet_scan_count = APP.raw_packet_scan_count + 1
+        APP.raw_packet_scan_bytes = APP.raw_packet_scan_bytes + #raw
+        if raw:find("event.api.setToken", 1, true) then
+            APP.raw_packet_marker_hits = APP.raw_packet_marker_hits + 1
+            log("Raw packet scan found CEF setToken marker: packet id=" ..
+                tostring(id) .. ", bytes=" .. tostring(#raw))
+            local safe_sample = redact_packet_sample(raw)
+            if safe_sample then
+                log("raw_packet safe sample: " .. safe_sample)
+            else
+                log("raw_packet safe sample suppressed: token value was not safely recognized")
+            end
+            capture_game_api_token(raw)
+        end
+    end
+
     -- Some runtimes expose the packet body without its outer ID; accept both layouts.
     local function on_receive_packet(id, bs)
         APP.packet_callback_count = APP.packet_callback_count + 1
@@ -539,6 +584,7 @@ local function install_game_token_capture()
             APP.packet_id_samples[#APP.packet_id_samples + 1] = sample
             log("onReceivePacket callback: id=" .. tostring(id) .. ", bs=" .. type(bs))
         end
+        scan_raw_packet_for_token(id, bs)
         if tonumber(id) ~= 220 then return end
         APP.arizona_packet_count = APP.arizona_packet_count + 1
         if not bs or bs == 0 then
