@@ -264,6 +264,9 @@ assert(type(commands.arzrefresh) == "function", "/arzrefresh was not registered"
 assert(request_count.market == 0, "market API must wait for the marketplace key")
 commands.crr()
 assert(frame_condition() == true, "menu did not open")
+commands.arzrefresh()
+client.tick()
+assert(request_count.market == 0, "market API must not be retried while game token exists but marketplace key is missing")
 
 -- The original marketplace flow asks the user to get a key from the Telegram/VK bot.
 click_target = "Аккаунт"
@@ -293,18 +296,33 @@ assert(premium_contents:find("SMOKE_PREMIUM_KEY", 1, true), "marketplace key was
 client.tick()
 assert(request_count.market >= 1, "market API was not requested after successful key auth")
 
--- A second packet exercises Arizona's encoded-string branch and auth refresh.
+-- A second packet exercises Arizona's encoded-string branch and forces a
+-- non-zero shared cursor. The client must rewind for parsing and restore it.
 packet_text = compressed_packet_text
 packet_values = { 220, 17, 43, #compressed_packet_text, 1 }
-packet_read_index = 1
+packet_read_index = 4
 event_handlers.onReceivePacket(220, packet_bs)
-assert(packet_read_index == 1, "compressed packet reader did not restore the shared BitStream offset")
+assert(packet_read_index == 4, "compressed packet reader did not restore the shared BitStream offset")
 local auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
 assert(auth_file, "captured game auth was not persisted")
 local auth_contents = auth_file:read("*a")
 auth_file:close()
 assert(auth_contents:find("SMOKE_COMPRESSED_TOKEN", 1, true), "compressed CEF token was not captured")
 assert(auth_contents:find('"server":"43"', 1, true), "compressed CEF server ID was not captured")
+
+-- Also accept runtimes that pass only the Arizona packet body (without byte 220).
+local body_only_text = 'window.executeEvent("event.api.setToken", `{"token":"SMOKE_BODY_TOKEN","server":44}`)'
+packet_text = body_only_text
+packet_values = { 17, 44, #body_only_text, 0, body_only_text }
+packet_read_index = 3
+event_handlers.onReceivePacket(220, packet_bs)
+assert(packet_read_index == 3, "body-only packet parser did not restore the shared BitStream offset")
+local body_auth_file = io.open(test_dir .. "/lib/ArzMarketAuth.json", "rb")
+assert(body_auth_file, "body-only game auth was not persisted")
+local body_auth_contents = body_auth_file:read("*a")
+body_auth_file:close()
+assert(body_auth_contents:find("SMOKE_BODY_TOKEN", 1, true), "body-only packet token was not captured")
+assert(body_auth_contents:find('"server":"44"', 1, true), "body-only packet server ID was not captured")
 
 -- Unrelated packet IDs and other Arizona sub-IDs must be ignored safely.
 event_handlers.onReceivePacket(101, packet_bs)
